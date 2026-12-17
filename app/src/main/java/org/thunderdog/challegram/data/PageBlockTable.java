@@ -359,7 +359,7 @@ public class PageBlockTable extends PageBlock implements Destroyable {
           if (bubbleBorderPaint == null) {
             bubbleBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
             bubbleBorderPaint.setStyle(Paint.Style.STROKE);
-            bubbleBorderPaint.setStrokeWidth(Screen.dpf2(0.66f));
+            bubbleBorderPaint.setStrokeWidth(Screen.dpf(0.66f));
           }
           bubbleBorderPaint.setColor(Theme.bubbleTableBorderColor(isOutgoingBubble));
           c.drawRect(cell.bounds, bubbleBorderPaint);

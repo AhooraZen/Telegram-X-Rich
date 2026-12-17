@@ -3595,7 +3595,7 @@ public class Text implements Runnable, Emoji.CountLimiter, CounterTextPart, List
     final Canvas content = isScrollable ? block.beginContent(c) : c;
     final int fadeSaveCount = block.beginFade(content);
     if (blockBackgrounds != null) {
-      drawBackgrounds(content, blockBackgrounds.get(block.partStart), startY, alpha);
+      drawBackgrounds(content, blockBackgrounds.get(block.partStart), startY, alpha, pressHighlight, defaultTheme);
     }
     if (block.isCollapsed()) {
       if (pressHighlight != null && findCollapsedQuote(pressHighlight.startPartIndex) == block) {

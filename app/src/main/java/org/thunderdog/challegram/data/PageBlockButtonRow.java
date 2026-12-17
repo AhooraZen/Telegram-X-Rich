@@ -422,7 +422,7 @@ public class PageBlockButtonRow extends PageBlock {
       };
 
       this.text = new TextWrapper(this.labelText, PageBlockRichText.getParagraphProvider(), dynamicColorSet)
-        .setTextFlags(Text.FLAG_BOLD | Text.FLAG_NO_CLICKABLE)
+        .setTextFlags(Text.FLAG_ALL_BOLD | Text.FLAG_NO_CLICKABLE)
         .setMaxLines(1);
       if (formatted != null && formatted.entities != null) {
         this.text.setEntities(formatted.entities, null);

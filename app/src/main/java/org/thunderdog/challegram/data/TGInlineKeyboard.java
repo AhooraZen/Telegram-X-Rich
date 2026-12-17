@@ -648,13 +648,13 @@ public class TGInlineKeyboard {
         TdApi.MessageGame game = (TdApi.MessageGame) message.content;
         final String data = game.game.shortName;
         MessagesController messagesController = resolveMessagesController(controller);
-        if (messagesController != null && !messagesController.callNonAnonymousProtection(message.id + game.game.id, controller.context(), (targetView, outRect) -> {
+        if (messagesController != null && !(view != null ? messagesController.callNonAnonymousProtection(message.id + game.game.id, view, (targetView, outRect) -> {
           if (delegate != null) {
             delegate.getTargetBounds(outRect);
-          } else if (view != null) {
+          } else {
             outRect.set(0, 0, view.getWidth(), view.getHeight());
           }
-        })) {
+        }) : messagesController.callNonAnonymousProtection(message.id + game.game.id, (TooltipOverlayView.TooltipBuilder) null))) {
           break;
         }
         if (delegate != null) {

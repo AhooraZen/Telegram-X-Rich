@@ -483,12 +483,12 @@ public class PageBlockMedia extends PageBlock implements MediaWrapper.OnClickLis
       }
     } else if (collageContext != null) {
       ComplexReceiver multipleReceiver = view instanceof PageBlockView ? ((PageBlockView) view).getMultipleReceiver() : iconReceiver;
-      if (multipleReceiver != null) {
+      if (multipleReceiver != null && view instanceof DrawableProvider) {
         int maxWidth = contentWidth - getMinimumContentPadding(true) - getMinimumContentPadding(false);
         int collageWidth = collageContext.getWidth();
         int x = !isIndependent() ? getMinimumContentPadding(true) : collageWidth < maxWidth ? (maxWidth - collageWidth) / 2 : 0;
         int saveCount = cornerRadius > 0 ? clipBubbleRadius(c, x, getContentTop(), x + collageWidth, getContentTop() + collageContext.getCachedHeight(), cornerRadius) : Integer.MIN_VALUE;
-        collageContext.draw(view, c, x, getContentTop(), multipleReceiver);
+        drawCollageInternal(view, c, x, getContentTop(), multipleReceiver);
         if (saveCount != Integer.MIN_VALUE) {
           Views.restore(c, saveCount);
         }
@@ -497,13 +497,29 @@ public class PageBlockMedia extends PageBlock implements MediaWrapper.OnClickLis
       final int x = ((contentWidth - getMinimumContentPadding(true) - getMinimumContentPadding(false)) / 2 - wrapper.getCellWidth() / 2) + getMinimumContentPadding(true);
       final int top = getContentTop();
       int saveCount = cornerRadius > 0 ? clipBubbleRadius(c, x, top, x + wrapper.getCellWidth(), top + wrapper.getCellHeight(), cornerRadius) : Integer.MIN_VALUE;
-      wrapper.draw(view, c, x, top, preview, receiver, 1f);
+      if (view instanceof DrawableProvider) {
+        drawWrapperInternal(view, c, x, top, preview, receiver, 1f);
+      }
       if (saveCount != Integer.MIN_VALUE) {
         Views.restore(c, saveCount);
       }
       if (!StringUtils.isEmpty(url) && receiver != null) {
         Drawables.draw(c, linkIcon, receiver.getRight() - linkIcon.getMinimumWidth() - Screen.dp(9f), receiver.getTop() + Screen.dp(9f), Paints.whitePorterDuffPaint());
       }
+    }
+  }
+
+  @SuppressWarnings("unchecked")
+  private <T extends View & DrawableProvider> void drawCollageInternal (View view, Canvas c, int x, int top, ComplexReceiver multipleReceiver) {
+    if (collageContext != null) {
+      collageContext.draw((T) view, c, x, top, multipleReceiver);
+    }
+  }
+
+  @SuppressWarnings("unchecked")
+  private <T extends View & DrawableProvider> void drawWrapperInternal (View view, Canvas c, int x, int top, @Nullable Receiver preview, @Nullable Receiver receiver, float alpha) {
+    if (wrapper != null) {
+      wrapper.draw((T) view, c, x, top, preview, receiver, alpha);
     }
   }
 

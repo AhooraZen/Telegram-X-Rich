@@ -299,7 +299,7 @@ public class TGMessageRichMessage extends TGMessage {
         holder.attachReceivers();
       } else {
         holder.block.detachFromView(view);
-        if (!currentViews.hasAnyTarget()) {
+        if (!currentViews.hasAnyTargetToInvalidate()) {
           holder.detachReceivers();
         }
       }
@@ -592,7 +592,7 @@ public class TGMessageRichMessage extends TGMessage {
         }
       }
       mediaRequested = true;
-      if (currentViews.hasAnyTarget()) {
+      if (currentViews.hasAnyTargetToInvalidate()) {
         attachReceivers();
       }
     }

@@ -77,7 +77,7 @@ public class PageBlockDivider extends PageBlock {
       float top = (Screen.dp(12f) - Screen.dp(1f)) / 2f;
       RectF rectF = Paints.getRectF();
       rectF.set(left, top, left + barWidth, top + Screen.dp(1f));
-      float radius = Screen.dpf2(0.5f);
+      float radius = Screen.dpf(0.5f);
       c.drawRoundRect(rectF, radius, radius, Paints.fillingPaint(Theme.bubbleDividerColor(isOutgoingBubble)));
       return;
     }
