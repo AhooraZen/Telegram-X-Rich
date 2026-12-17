@@ -1592,7 +1592,7 @@ public class MessageView extends SparseDrawableView implements Destroyable, Draw
           }
         }
         MessagesRecyclerView recyclerView = findParentRecyclerView();
-        if (recyclerView != null && !recyclerView.disallowInterceptTouchEvent() && diffY < Screen.getTouchSlop() && diffX > Screen.getTouchSlop()) {
+        if (recyclerView != null && !recyclerView.disallowInterceptTouchEvent() && !msg.isTouchInsideHorizontalScroll() && diffY < Screen.getTouchSlop() && diffX > Screen.getTouchSlop()) {
           if (startSwipeIfNeeded(e, e.getX() - touchX)) {
             if ((flags & FLAG_WILL_CALL_LONG_PRESS) != 0) {
               preventLongPress();

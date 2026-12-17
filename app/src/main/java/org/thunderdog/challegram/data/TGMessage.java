@@ -3048,6 +3048,10 @@ public abstract class TGMessage implements InvalidateContentProvider, TdlibDeleg
   private float mInitialTouchX;
   private float mInitialTouchY;
 
+  public boolean isTouchInsideHorizontalScroll () {
+    return false;
+  }
+
   public boolean onTouchEvent (MessageView view, MotionEvent e) {
     /*if ((flags & FLAG_HEADER_ENABLED) == 0 && (msg.forwardInfo == null || forwardInfo == null) && replyData == null && (inlineKeyboard == null || inlineKeyboard.isEmpty())) {
       return false;

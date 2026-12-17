@@ -386,6 +386,10 @@ public class PageBlockRichText extends PageBlock {
     return detailsOpened.toggleValue(true);
   }
 
+  public boolean isDetailsOpened () {
+    return detailsOpened != null && detailsOpened.getValue();
+  }
+
   @Override
   public boolean isClickable () {
     return detailsOpened != null;

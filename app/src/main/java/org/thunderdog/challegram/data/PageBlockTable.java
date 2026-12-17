@@ -165,27 +165,40 @@ public class PageBlockTable extends PageBlock implements Destroyable {
 
       tableCordsX = TableLayout.computeCordsArray(columnsWidth);
       tableCordsY = tableLayoutMaxWidth.cellsY;
-    } else if (tableLayoutMinWidth.tableWidth <= defaultWidth) {
-      final float W = defaultWidth - tableLayoutMinWidth.tableWidth;
-      final float D = tableLayoutMaxWidth.tableWidth - tableLayoutMinWidth.tableWidth;
-
-      final float[] columnsWidth = new float[tableLayoutMaxWidth.columnWidth.length];
-      for (int a = 0; a < columnsWidth.length; a++) {
-        final float d = tableLayoutMaxWidth.columnWidth[a] -  tableLayoutMinWidth.columnWidth[a];
-        columnsWidth[a] = tableLayoutMinWidth.columnWidth[a] + (d * W / D);
-      }
-
-      tableCordsX = TableLayout.computeCordsArray(columnsWidth);
-      for (Cell cell : cellsList) {
-        cell.build((int) Math.ceil(tableCordsX[cell.cellPositionEndX()] - tableCordsX[cell.cellPositionStartX()] + 2));
-      }
-      tableCordsY = TableLayout.computeCordsArrayY(cellsList, totalRowsCount, Cell.METRIC_TYPE_CURRENT);
     } else {
-      tableCordsX = tableLayoutMinWidth.cellsX;
-      for (Cell cell : cellsList) {
-        cell.build((int) Math.ceil(tableCordsX[cell.cellPositionEndX()] - tableCordsX[cell.cellPositionStartX()] + 2));
+      final float[] minColumnsWidth = new float[tableLayoutMaxWidth.columnWidth.length];
+      float minTableWidth = 0f;
+      final float minFloor = isRichMessage ? Screen.dp(76f) : 0f;
+      for (int a = 0; a < minColumnsWidth.length; a++) {
+        float w = tableLayoutMinWidth.columnWidth[a];
+        if (isRichMessage) {
+          w = Math.max(w, Math.min(tableLayoutMaxWidth.columnWidth[a], minFloor));
+        }
+        minColumnsWidth[a] = w;
+        minTableWidth += w;
       }
-      tableCordsY = TableLayout.computeCordsArrayY(cellsList, totalRowsCount, Cell.METRIC_TYPE_CURRENT);
+      if (minTableWidth <= defaultWidth) {
+        final float W = defaultWidth - minTableWidth;
+        final float D = tableLayoutMaxWidth.tableWidth - minTableWidth;
+
+        final float[] columnsWidth = new float[tableLayoutMaxWidth.columnWidth.length];
+        for (int a = 0; a < columnsWidth.length; a++) {
+          final float d = tableLayoutMaxWidth.columnWidth[a] - minColumnsWidth[a];
+          columnsWidth[a] = D > 0f ? (minColumnsWidth[a] + (d * W / D)) : minColumnsWidth[a];
+        }
+
+        tableCordsX = TableLayout.computeCordsArray(columnsWidth);
+        for (Cell cell : cellsList) {
+          cell.build((int) Math.ceil(tableCordsX[cell.cellPositionEndX()] - tableCordsX[cell.cellPositionStartX()] + 2));
+        }
+        tableCordsY = TableLayout.computeCordsArrayY(cellsList, totalRowsCount, Cell.METRIC_TYPE_CURRENT);
+      } else {
+        tableCordsX = TableLayout.computeCordsArray(minColumnsWidth);
+        for (Cell cell : cellsList) {
+          cell.build((int) Math.ceil(tableCordsX[cell.cellPositionEndX()] - tableCordsX[cell.cellPositionStartX()] + 2));
+        }
+        tableCordsY = TableLayout.computeCordsArrayY(cellsList, totalRowsCount, Cell.METRIC_TYPE_CURRENT);
+      }
     }
 
     customTableWidth = Math.round(tableCordsX[tableCordsX.length - 1]);
@@ -218,6 +231,10 @@ public class PageBlockTable extends PageBlock implements Destroyable {
     return customTableWidth + (isRichMessage ? 0 : Screen.dp(MARGIN_HORIZONTAL) * 2);
   }
 
+  public boolean canScrollHorizontally () {
+    return isRichMessage && customTableWidth > viewportWidth;
+  }
+
   @Override
   public boolean isHorizontalDragActive () {
     return isDraggingHorizontally;
@@ -241,7 +258,7 @@ public class PageBlockTable extends PageBlock implements Destroyable {
   @Override
   public boolean handleTouchEvent (View view, MotionEvent e) {
     final Text.ClickCallback callback = getClickCallback();
-    if (isRichMessage && customTableWidth > viewportWidth) {
+    if (canScrollHorizontally()) {
       switch (e.getActionMasked()) {
         case MotionEvent.ACTION_DOWN: {
           touchDownX = e.getX();
@@ -249,8 +266,8 @@ public class PageBlockTable extends PageBlock implements Destroyable {
           lastTouchX = e.getX();
           isDraggingHorizontally = false;
           if (e.getY() >= getContentTop() && e.getY() <= getContentTop() + tableHeight) {
-            // Let cell click/long-press start, and claim horizontal drag on MOVE
-            break;
+            dispatchTouchToCells(view, e, callback);
+            return true;
           }
           break;
         }
@@ -259,9 +276,16 @@ public class PageBlockTable extends PageBlock implements Destroyable {
             float dx = e.getX() - touchDownX;
             float dy = e.getY() - touchDownY;
             if (Math.abs(dx) > Screen.getTouchSlop() && Math.abs(dx) > Math.abs(dy)
-                && e.getY() >= getContentTop() && e.getY() <= getContentTop() + tableHeight) {
+                && touchDownY >= getContentTop() && touchDownY <= getContentTop() + tableHeight) {
               isDraggingHorizontally = true;
               setDisallowParentIntercept(view, true);
+              MotionEvent cancel = MotionEvent.obtain(e);
+              cancel.setAction(MotionEvent.ACTION_CANCEL);
+              try {
+                dispatchTouchToCells(view, cancel, callback);
+              } finally {
+                cancel.recycle();
+              }
               for (Cell cell : cellsList) {
                 if (cell.text != null) {
                   cell.text.cancelTouch();
@@ -296,6 +320,10 @@ public class PageBlockTable extends PageBlock implements Destroyable {
         }
       }
     }
+    return dispatchTouchToCells(view, e, callback);
+  }
+
+  private boolean dispatchTouchToCells (View view, MotionEvent e, @Nullable Text.ClickCallback callback) {
     boolean handled = false;
     if (scrollX != 0f) {
       e.offsetLocation(scrollX, 0f);

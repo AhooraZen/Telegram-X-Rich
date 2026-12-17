@@ -50,6 +50,7 @@ import java.util.Collections;
 import java.util.List;
 
 import me.vkryl.android.AnimatorUtils;
+import me.vkryl.android.ViewUtils;
 import me.vkryl.android.animator.BoolAnimator;
 import me.vkryl.core.ColorUtils;
 import me.vkryl.core.MathUtils;
@@ -133,6 +134,17 @@ public class TGMessageRichMessage extends TGMessage {
     return xBubblePadding + xBubblePaddingSmall;
   }
 
+  private static boolean isBlockVisible (PageBlock block) {
+    PageBlock parent = block.getDetails();
+    while (parent != null) {
+      if (parent instanceof PageBlockRichText && !((PageBlockRichText) parent).isDetailsOpened()) {
+        return false;
+      }
+      parent = parent.getDetails();
+    }
+    return true;
+  }
+
   @Override
   protected void buildContent (int maxWidth) {
     maxWidth = Math.max(maxWidth, computeBubbleTimePartWidth(false));
@@ -140,6 +152,13 @@ public class TGMessageRichMessage extends TGMessage {
 
     int y = 0;
     for (BlockHolder holder : blockHolders) {
+      if (!isBlockVisible(holder.block)) {
+        holder.visible = false;
+        holder.top = y;
+        holder.height = 0;
+        continue;
+      }
+      holder.visible = true;
       int blockHeight = holder.block.getHeight(null, maxWidth);
       holder.top = y;
       holder.height = blockHeight;
@@ -194,7 +213,7 @@ public class TGMessageRichMessage extends TGMessage {
     }
 
     for (BlockHolder holder : blockHolders) {
-      if (holder.height <= 0) {
+      if (!holder.visible || holder.height <= 0) {
         continue;
       }
       if (clip && holder.top >= visibleBlocksHeight) {
@@ -312,6 +331,12 @@ public class TGMessageRichMessage extends TGMessage {
   }
 
   @Override
+  public boolean isTouchInsideHorizontalScroll () {
+    return activeTouchHolder != null && activeTouchHolder.block instanceof PageBlockTable
+      && ((PageBlockTable) activeTouchHolder.block).canScrollHorizontally();
+  }
+
+  @Override
   public boolean onTouchEvent (MessageView view, MotionEvent e) {
     if (super.onTouchEvent(view, e)) {
       return true;
@@ -361,7 +386,7 @@ public class TGMessageRichMessage extends TGMessage {
       }
       final float localY = y - startY;
       for (BlockHolder holder : blockHolders) {
-        if (holder.height <= 0) {
+        if (!holder.visible || holder.height <= 0) {
           continue;
         }
         if (localY >= holder.top && localY < holder.top + holder.height) {
@@ -406,6 +431,19 @@ public class TGMessageRichMessage extends TGMessage {
       }
       pressedClickableHolder = null;
       if (action == MotionEvent.ACTION_UP && insideBounds) {
+        if (holder.block instanceof PageBlockRichText && holder.block.getOriginalBlock() instanceof TdApi.PageBlockDetails) {
+          ((PageBlockRichText) holder.block).toggleDetailsOpened();
+          if (view != null) {
+            ViewUtils.onClick(view);
+          }
+          if (rebuildContent()) {
+            requestLayout();
+          } else {
+            invalidate();
+          }
+          invalidateContent(this);
+          return true;
+        }
         final boolean clicked = holder.block.onClick(view, false);
         if (clicked && contentWidth > 0 && holder.block.getHeight(view, contentWidth) != holder.height) {
           if (rebuildContent()) {
@@ -546,6 +584,7 @@ public class TGMessageRichMessage extends TGMessage {
 
   private final class BlockHolder {
     final PageBlock block;
+    boolean visible = true;
     int top;
     int height;
 

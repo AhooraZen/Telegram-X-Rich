@@ -182,6 +182,10 @@ public abstract class PageBlock {
     this.details = details;
   }
 
+  public @Nullable PageBlock getDetails () {
+    return details;
+  }
+
   protected int detailsHeaderItemCount, detailsFooterItemCount;
 
   public void setDetailsDecorations (int headerItemCount, int footerItemCount) {
@@ -831,7 +835,7 @@ public abstract class PageBlock {
       case TdApi.PageBlockDetails.CONSTRUCTOR: {
         TdApi.PageBlockDetails detailsRaw = (TdApi.PageBlockDetails) block;
         PageBlockRichText details = new PageBlockRichText(parent, detailsRaw, context.quoteLevel(), context.isRichMessage, context.isOutgoingBubble, openParameters);
-        if (detailsRaw.isOpen) {
+        if (detailsRaw.isOpen || context.isRichMessage) {
           context.process(details, out);
           PageBlock prevDetails = context.detailsBlock;
           context.detailsBlock = details;
