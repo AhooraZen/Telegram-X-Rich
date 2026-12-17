@@ -172,20 +172,32 @@ jobs:
         run: |
           mkdir -p ~/.gradle/init.d
           cat <<'EOF' > ~/.gradle/init.d/maven-mirror.gradle
-          gradle.settingsEvaluated { settings ->
-              def mirrorUrl = 'https://maven-central.storage-download.googleapis.com/maven2'
-              [settings.pluginManagement.repositories, settings.dependencyResolutionManagement.repositories].each { repos ->
-                  def existing = new ArrayList(repos)
-                  repos.clear()
+          def mirrorUrl = 'https://maven-central.storage-download.googleapis.com/maven2'
+          def patchRepoHandler = { repos, boolean isPluginMgmt ->
+              if (isPluginMgmt && repos.isEmpty()) {
                   repos.maven { url = uri(mirrorUrl) }
-                  existing.each { repo ->
-                      if (repo instanceof org.gradle.api.artifacts.repositories.MavenArtifactRepository &&
-                          repo.url.toString().contains('repo.maven.apache.org')) {
-                          repo.url = uri(mirrorUrl)
-                      }
-                      repos.add(repo)
+                  repos.gradlePluginPortal()
+                  return
+              }
+              repos.all { repo ->
+                  if (repo instanceof org.gradle.api.artifacts.repositories.MavenArtifactRepository &&
+                      repo.url.toString().contains('repo.maven.apache.org')) {
+                      repo.url = uri(mirrorUrl)
                   }
               }
+              boolean hasMirror = repos.any {
+                  it instanceof org.gradle.api.artifacts.repositories.MavenArtifactRepository &&
+                  it.url.toString().startsWith(mirrorUrl)
+              }
+              if (!hasMirror) {
+                  def mirrorRepo = repos.maven { url = uri(mirrorUrl) }
+                  repos.remove(mirrorRepo)
+                  repos.add(0, mirrorRepo)
+              }
+          }
+          gradle.settingsEvaluated { settings ->
+              patchRepoHandler(settings.pluginManagement.repositories, true)
+              patchRepoHandler(settings.dependencyResolutionManagement.repositories, false)
           }
           EOF
 
