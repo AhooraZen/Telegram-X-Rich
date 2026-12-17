@@ -26,6 +26,8 @@ import android.text.TextPaint;
 import android.view.MotionEvent;
 import android.view.View;
 
+import android.widget.Toast;
+
 import androidx.annotation.DrawableRes;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -38,11 +40,20 @@ import org.thunderdog.challegram.U;
 import org.thunderdog.challegram.component.chat.MessageView;
 import org.thunderdog.challegram.core.Lang;
 import org.thunderdog.challegram.emoji.Emoji;
+import org.thunderdog.challegram.loader.ComplexReceiver;
+import org.thunderdog.challegram.loader.DoubleImageReceiver;
+import org.thunderdog.challegram.loader.ImageFile;
+import org.thunderdog.challegram.loader.ImageReceiver;
+import org.thunderdog.challegram.loader.Receiver;
+import org.thunderdog.challegram.loader.gif.GifFile;
+import org.thunderdog.challegram.loader.gif.GifReceiver;
 import org.thunderdog.challegram.navigation.SettingsWrapBuilder;
 import org.thunderdog.challegram.navigation.TooltipOverlayView;
 import org.thunderdog.challegram.navigation.ViewController;
 import org.thunderdog.challegram.support.ViewSupport;
 import org.thunderdog.challegram.telegram.Tdlib;
+import org.thunderdog.challegram.telegram.TdlibEmojiManager;
+import org.thunderdog.challegram.telegram.TdlibThread;
 import org.thunderdog.challegram.telegram.TdlibUi;
 import org.thunderdog.challegram.theme.ColorId;
 import org.thunderdog.challegram.theme.Theme;
@@ -50,12 +61,14 @@ import org.thunderdog.challegram.tool.Icons;
 import org.thunderdog.challegram.tool.Paints;
 import org.thunderdog.challegram.tool.Screen;
 import org.thunderdog.challegram.tool.UI;
+import org.thunderdog.challegram.tool.Views;
 import org.thunderdog.challegram.ui.ListItem;
 import org.thunderdog.challegram.ui.MessagesController;
 import org.thunderdog.challegram.util.CustomTypefaceSpan;
 import org.thunderdog.challegram.util.DrawableProvider;
 import org.thunderdog.challegram.util.EmojiString;
 import org.thunderdog.challegram.util.text.Text;
+import org.thunderdog.challegram.util.text.TextMedia;
 import org.thunderdog.challegram.widget.CheckBoxView;
 import org.thunderdog.challegram.widget.ProgressComponent;
 
@@ -105,6 +118,24 @@ public class TGInlineKeyboard {
   public void clear () {
     this.keyboard = null;
     this.messageId = 0;
+    for (int i = 0; i < buttons.size(); i++) {
+      buttons.get(i).clearCustomEmoji();
+    }
+  }
+
+  public void requestMedia (@Nullable ComplexReceiver textMediaReceiver) {
+    if (textMediaReceiver == null) {
+      return;
+    }
+    if (isCustom || keyboard == null || buttons.isEmpty()) {
+      textMediaReceiver.clearReceiversRange(Long.MIN_VALUE, 0);
+      return;
+    }
+    final int count = buttons.size();
+    for (int i = 0; i < count; i++) {
+      buttons.get(i).requestMedia(textMediaReceiver, -(i + 1L));
+    }
+    textMediaReceiver.clearReceiversRange(Long.MIN_VALUE, -((long) count));
   }
 
   public void updateMessageId (long oldMessageId, long newMessageId) {
@@ -237,16 +268,16 @@ public class TGInlineKeyboard {
         if (minWidth != 0) {
           preferredMinWidth = Math.max(preferredMinWidth, (minWidth + buttonPadding * 2) * row.length + buttonSpacing * (row.length - 1));
         }
-        int minButtonWidth = button.wrapper.getMaxLineWidth() + buttonTextPadding * 2;
+        int minButtonWidth = button.wrapper.getMaxLineWidth() + buttonTextPadding * 2 + button.iconStride;
         if (buttonWidth < minButtonWidth) {
           preferredMinWidth = Math.max(preferredMinWidth, minButtonWidth * row.length + buttonSpacing * (row.length - 1));
         }
         buttonCount++;
       }
     }
-    if (buttonCount < buttons.size() - 1) {
-      for (int i = buttonCount; i < buttons.size(); i++) {
-        buttons.remove(i);
+    if (buttonCount < buttons.size()) {
+      for (int i = buttons.size() - 1; i >= buttonCount; i--) {
+        buttons.remove(i).clearCustomEmoji();
       }
     }
 
@@ -258,6 +289,10 @@ public class TGInlineKeyboard {
   private int lastStartX, lastStartY;
 
   public void draw (MessageView view, Canvas c, int startX, int startY) {
+    draw(view, c, startX, startY, view != null ? view.getTextMediaReceiver() : null);
+  }
+
+  public void draw (MessageView view, Canvas c, int startX, int startY, @Nullable ComplexReceiver textMediaReceiver) {
     this.lastStartX = startX;
     this.lastStartY = startY;
 
@@ -266,7 +301,7 @@ public class TGInlineKeyboard {
     final int strokePadding = getStrokePadding();
 
     if (isCustom) {
-      buttons.get(0).draw(view, c, startX, startY, maxWidth, buttonHeight, disableCustomPadding ? 0 : strokePadding, rounder, 0, 0);
+      buttons.get(0).draw(view, c, startX, startY, maxWidth, buttonHeight, disableCustomPadding ? 0 : strokePadding, rounder, 0, 0, textMediaReceiver, -1L);
       return;
     }
 
@@ -283,7 +318,7 @@ public class TGInlineKeyboard {
       int buttonColumn = 0;
       for (TdApi.InlineKeyboardButton ignored : row) {
         final Button button = buttons.get(buttonIndex);
-        button.draw(view, c, cx, cy, buttonWidth, buttonHeight, strokePadding, rounder, buttonRow, buttonColumn);
+        button.draw(view, c, cx, cy, buttonWidth, buttonHeight, strokePadding, rounder, buttonRow, buttonColumn, textMediaReceiver, -(buttonIndex + 1L));
         cx += buttonWidth + buttonSpacing;
         buttonIndex++;
         buttonColumn++;
@@ -423,12 +458,488 @@ public class TGInlineKeyboard {
     return in;
   }
 
-  public static class Button implements FactorAnimator.Target, DrawableProvider {
+  public interface InlineButtonActionDelegate {
+    default void makeActive () {}
+    default void makeInactive () {}
+    default void showProgressDelayed () {}
+    default void showProgressImmediately () {}
+    default int getContextId () { return 0; }
+    default void setActionBlocked (boolean blocked) {}
+    default void getTargetBounds (@NonNull Rect outRect) { outRect.setEmpty(); }
+    default void onTooltipBuild (@NonNull TooltipOverlayView.TooltipInfo tooltip) {}
+    default @Nullable ViewProvider getViewProvider () { return null; }
+    default @NonNull TdlibUi.UrlOpenParameters createOpenParameters () { return new TdlibUi.UrlOpenParameters(); }
+    default boolean isDestroyed () { return false; }
+  }
+
+  private static final long ACTION_ANIMATION_DURATION = 180L;
+
+  private static TdlibUi.UrlOpenParameters createOpenParameters (ViewController<?> controller, View view, @Nullable InlineButtonActionDelegate delegate, int contextId) {
+    TdlibUi.UrlOpenParameters params = delegate != null ? delegate.createOpenParameters() : new TdlibUi.UrlOpenParameters();
+    if (delegate == null || delegate.getContextId() == contextId) {
+      params.tooltip(createTooltipBuilder(controller, view, delegate));
+    }
+    return params;
+  }
+
+  private static TooltipOverlayView.TooltipBuilder createTooltipBuilder (ViewController<?> controller, View view, @Nullable InlineButtonActionDelegate delegate) {
+    ViewProvider viewProvider = delegate != null ? delegate.getViewProvider() : null;
+    return controller.context().tooltipManager().builder(view, viewProvider)
+      .controller(controller)
+      .onBuild(tooltip -> {
+        if (delegate != null) {
+          delegate.onTooltipBuild(tooltip);
+        }
+      })
+      .locate((targetView, outRect) -> {
+        if (delegate != null) {
+          delegate.getTargetBounds(outRect);
+        } else if (view != null) {
+          outRect.set(0, 0, view.getWidth(), view.getHeight());
+        }
+      });
+  }
+
+  private static void showActionTooltip (ViewController<?> controller, Tdlib tdlib, View view, @Nullable InlineButtonActionDelegate delegate, int stringRes) {
+    if (view != null) {
+      createTooltipBuilder(controller, view, delegate).show(tdlib, Lang.getString(stringRes)).hideDelayed();
+    } else {
+      UI.showToast(stringRes, Toast.LENGTH_SHORT);
+    }
+  }
+
+  private static void openActionUrl (ViewController<?> controller, Tdlib tdlib, View view, @Nullable InlineButtonActionDelegate delegate, int contextId, String url, boolean needVerify) {
+    tdlib.ui().openUrl(controller, url, createOpenParameters(controller, view, delegate, contextId).requireOpenPrompt(needVerify));
+  }
+
+  private static @Nullable MessagesController resolveMessagesController (ViewController<?> controller) {
+    if (controller instanceof MessagesController) {
+      return (MessagesController) controller;
+    }
+    ViewController<?> current = controller.context().navigation().getCurrentStackItem();
+    return current instanceof MessagesController ? (MessagesController) current : null;
+  }
+
+  public static void performInlineButtonAction (ViewController<?> controller, Tdlib tdlib, View view, @Nullable TdApi.Message message, TdApi.InlineKeyboardButtonType type, boolean needVerify, @Nullable InlineButtonActionDelegate delegate) {
+    if (controller == null || tdlib == null || type == null) {
+      return;
+    }
+
+    if (message != null && message.schedulingState != null && type.getConstructor() != TdApi.InlineKeyboardButtonTypeUrl.CONSTRUCTOR) {
+      showActionTooltip(controller, tdlib, view, delegate, R.string.ErrorScheduled);
+      return;
+    }
+
+    final int currentContextId = delegate != null ? delegate.getContextId() : 0;
+
+    switch (type.getConstructor()) {
+      case TdApi.InlineKeyboardButtonTypeCopyText.CONSTRUCTOR: {
+        String copyText = ((TdApi.InlineKeyboardButtonTypeCopyText) type).text;
+        if (copyText != null) {
+          UI.copyText(copyText, R.string.CopiedText);
+        }
+        break;
+      }
+      case TdApi.InlineKeyboardButtonTypeBuy.CONSTRUCTOR:
+      case TdApi.InlineKeyboardButtonTypeWebApp.CONSTRUCTOR:
+        break;
+
+      case TdApi.InlineKeyboardButtonTypeCallbackWithPassword.CONSTRUCTOR: {
+        if (message == null) {
+          break;
+        }
+        final TdApi.InlineKeyboardButtonTypeCallbackWithPassword callbackWithPassword = (TdApi.InlineKeyboardButtonTypeCallbackWithPassword) type;
+        final byte[] data = callbackWithPassword.data;
+        final long chatId = message.chatId;
+        final long msgId = message.id;
+        final MessagesController messagesController = resolveMessagesController(controller);
+        final boolean isBotTransfer = Td.isBotOwnershipTransfer(callbackWithPassword) && tdlib.isBotFatherChat(chatId);
+
+        if (delegate != null) {
+          delegate.makeActive();
+          delegate.showProgressDelayed();
+        }
+
+        RunnableData<CharSequence> act = alertText -> {
+          tdlib.ui().requestTransferOwnership(messagesController, alertText, new TdlibUi.OwnershipTransferListener() {
+            @Override
+            public void onOwnershipTransferAbilityChecked (TdApi.Object result) {
+              if (delegate != null && currentContextId == delegate.getContextId()) {
+                delegate.makeInactive();
+              }
+            }
+
+            @Override
+            public void onOwnershipTransferConfirmed (String password) {
+              if (delegate != null && currentContextId == delegate.getContextId()) {
+                delegate.makeActive();
+                delegate.showProgressImmediately();
+              }
+              tdlib.send(
+                new TdApi.GetCallbackQueryAnswer(chatId, msgId, new TdApi.CallbackQueryPayloadDataWithPassword(password, data)),
+                getAnswerCallbackStatic(controller, tdlib, view, message, delegate, currentContextId, false)
+              );
+            }
+          });
+        };
+
+        if (isBotTransfer) {
+          TD.BotTransferInfo transferInfo = TD.parseBotTransferInfo(callbackWithPassword);
+          if (transferInfo != null) {
+            AtomicInteger remaining = new AtomicInteger(2);
+            Client.ResultHandler handler = ignored -> {
+              if (remaining.decrementAndGet() == 0) {
+                TdApi.User botUser = tdlib.cache().user(transferInfo.botUserId);
+                TdApi.User targetUser = tdlib.cache().user(transferInfo.targetOwnerUserId);
+
+                tdlib.ui().post(() -> {
+                  if (delegate == null || currentContextId == delegate.getContextId()) {
+                    CharSequence alertText;
+                    if (botUser != null && targetUser != null) {
+                      alertText = Lang.getMarkdownString(messagesController,
+                        R.string.TransferOwnershipAlertBotName,
+                        (target, argStart, argEnd, argIndex, needFakeBold) -> Lang.newUserSpan(controller, argIndex == 0 ? transferInfo.botUserId : transferInfo.targetOwnerUserId),
+                        tdlib.cache().userName(transferInfo.botUserId),
+                        tdlib.cache().userName(transferInfo.targetOwnerUserId)
+                      );
+                    } else {
+                      alertText = Lang.getMarkdownString(messagesController,
+                        R.string.TransferOwnershipAlertBot
+                      );
+                    }
+                    act.runWithData(alertText);
+                  }
+                });
+              }
+            };
+            tdlib.client().send(new TdApi.GetUser(transferInfo.botUserId), handler);
+            tdlib.client().send(new TdApi.GetUser(transferInfo.targetOwnerUserId), handler);
+          } else {
+            act.runWithData(Lang.getMarkdownString(messagesController,
+              R.string.TransferOwnershipAlertBot
+            ));
+          }
+        } else {
+          act.runWithData(Lang.getMarkdownString(messagesController,
+            R.string.TransferOwnershipAlertUnknown
+          ));
+        }
+        break;
+      }
+      case TdApi.InlineKeyboardButtonTypeCallback.CONSTRUCTOR: {
+        if (message == null) {
+          break;
+        }
+        if (delegate != null) {
+          delegate.makeActive();
+          delegate.showProgressDelayed();
+        }
+        final byte[] data = ((TdApi.InlineKeyboardButtonTypeCallback) type).data;
+        tdlib.send(
+          new TdApi.GetCallbackQueryAnswer(message.chatId, message.id, new TdApi.CallbackQueryPayloadData(data)),
+          getAnswerCallbackStatic(controller, tdlib, view, message, delegate, currentContextId, false)
+        );
+        break;
+      }
+      case TdApi.InlineKeyboardButtonTypeCallbackGame.CONSTRUCTOR: {
+        if (message == null || !Td.isGame(message.content)) {
+          break;
+        }
+        TdApi.MessageGame game = (TdApi.MessageGame) message.content;
+        final String data = game.game.shortName;
+        MessagesController messagesController = resolveMessagesController(controller);
+        if (messagesController != null && !messagesController.callNonAnonymousProtection(message.id + game.game.id, controller.context(), (targetView, outRect) -> {
+          if (delegate != null) {
+            delegate.getTargetBounds(outRect);
+          } else if (view != null) {
+            outRect.set(0, 0, view.getWidth(), view.getHeight());
+          }
+        })) {
+          break;
+        }
+        if (delegate != null) {
+          delegate.makeActive();
+          delegate.showProgressDelayed();
+        }
+        tdlib.send(
+          new TdApi.GetCallbackQueryAnswer(message.chatId, message.id, new TdApi.CallbackQueryPayloadGame(data)),
+          getAnswerCallbackStatic(controller, tdlib, view, message, delegate, currentContextId, true)
+        );
+        break;
+      }
+      case TdApi.InlineKeyboardButtonTypeUser.CONSTRUCTOR: {
+        final TdApi.InlineKeyboardButtonTypeUser user = (TdApi.InlineKeyboardButtonTypeUser) type;
+        tdlib.ui().openPrivateProfile(controller, user.userId, createOpenParameters(controller, view, delegate, currentContextId));
+        break;
+      }
+      case TdApi.InlineKeyboardButtonTypeSwitchInline.CONSTRUCTOR: {
+        if (message == null) {
+          break;
+        }
+        final TdApi.InlineKeyboardButtonTypeSwitchInline switchInline = (TdApi.InlineKeyboardButtonTypeSwitchInline) type;
+        Runnable act = () -> {
+          if (delegate != null) {
+            delegate.setActionBlocked(false);
+          }
+          ViewController<?> c = controller.context().navigation().getCurrentStackItem();
+          if (c instanceof MessagesController) {
+            ((MessagesController) c).switchInline(message.viaBotUserId != 0 ? message.viaBotUserId : Td.getSenderUserId(message), switchInline);
+          }
+        };
+        if (delegate != null) {
+          delegate.setActionBlocked(true);
+          UI.post(act, ACTION_ANIMATION_DURATION / 2);
+        } else {
+          act.run();
+        }
+        break;
+      }
+      case TdApi.InlineKeyboardButtonTypeUrl.CONSTRUCTOR: {
+        final String url = ((TdApi.InlineKeyboardButtonTypeUrl) type).url;
+        Runnable act = () -> {
+          if (delegate != null) {
+            delegate.setActionBlocked(false);
+          }
+          openActionUrl(controller, tdlib, view, delegate, currentContextId, url, needVerify);
+        };
+        if (delegate != null) {
+          delegate.setActionBlocked(true);
+          UI.post(act, ACTION_ANIMATION_DURATION / 2);
+        } else {
+          act.run();
+        }
+        break;
+      }
+      case TdApi.InlineKeyboardButtonTypeLoginUrl.CONSTRUCTOR: {
+        if (message == null) {
+          break;
+        }
+        if (delegate != null) {
+          delegate.makeActive();
+          delegate.showProgressDelayed();
+        }
+        TdApi.InlineKeyboardButtonTypeLoginUrl button = (TdApi.InlineKeyboardButtonTypeLoginUrl) type;
+        tdlib.send(
+          new TdApi.GetLoginUrlInfo(message.chatId, message.id, button.id),
+          getLoginCallbackStatic(controller, tdlib, view, message, delegate, currentContextId, button, needVerify)
+        );
+        break;
+      }
+      case TdApi.InlineKeyboardButtonTypeDisabled.CONSTRUCTOR: {
+        break;
+      }
+      default: {
+        Td.assertInlineKeyboardButtonType_3a46e70a();
+        throw Td.unsupported(type);
+      }
+    }
+  }
+
+  private static Tdlib.ResultHandler<TdApi.LoginUrlInfo> getLoginCallbackStatic (ViewController<?> controller, Tdlib tdlib, View view, TdApi.Message message, @Nullable InlineButtonActionDelegate delegate, int currentContextId, TdApi.InlineKeyboardButtonTypeLoginUrl button, boolean needVerify) {
+    return (loginUrlInfo, error) -> UI.post(() -> {
+      if (delegate != null && currentContextId == delegate.getContextId()) {
+        delegate.makeInactive();
+      }
+
+      if (controller.isDestroyed() || (delegate != null && delegate.isDestroyed())) {
+        return;
+      }
+
+      ViewController<?> c = controller.context().navigation().getCurrentStackItem();
+      if (!(c instanceof MessagesController) || c.getChatId() != message.chatId) {
+        return;
+      }
+
+      if (error != null) {
+        UI.showError(error);
+        openActionUrl(controller, tdlib, view, delegate, currentContextId, button.url, needVerify);
+        return;
+      }
+
+      switch (loginUrlInfo.getConstructor()) {
+        case TdApi.LoginUrlInfoOpen.CONSTRUCTOR: {
+          TdApi.LoginUrlInfoOpen open = (TdApi.LoginUrlInfoOpen) loginUrlInfo;
+          tdlib.ui()
+            .openUrl(controller, open.url, createOpenParameters(controller, view, delegate, currentContextId)
+            .disableInstantView()
+            .requireOpenPrompt(!open.skipConfirmation));
+          break;
+        }
+        case TdApi.LoginUrlInfoRequestConfirmation.CONSTRUCTOR:
+          TdApi.LoginUrlInfoRequestConfirmation confirm = (TdApi.LoginUrlInfoRequestConfirmation) loginUrlInfo;
+          List<ListItem> items = new ArrayList<>();
+          items.add(new ListItem(ListItem.TYPE_CHECKBOX_OPTION_MULTILINE,
+            R.id.btn_signIn, 0,
+            Lang.getString(R.string.LogInAsOn,
+              (target, argStart, argEnd, argIndex, needFakeBold) -> argIndex == 1 ?
+                new CustomTypefaceSpan(null, ColorId.textLink) :
+                Lang.newBoldSpan(needFakeBold),
+              tdlib.accountName(),
+              confirm.domain),
+            true
+          ));
+          if (confirm.requestWriteAccess) {
+            items.add(new ListItem(ListItem.TYPE_CHECKBOX_OPTION_MULTILINE,
+              R.id.btn_allowWriteAccess,
+              0,
+              Lang.getString(R.string.AllowWriteAccess, Lang.boldCreator(), tdlib.cache().userName(confirm.botUserId)),
+              true
+            ));
+          }
+          controller.showSettings(
+            new SettingsWrapBuilder(R.id.btn_open)
+            .addHeaderItem(Lang.getString(R.string.OpenLinkConfirm, (target, argStart, argEnd, spanIndex, needFakeBold) -> new CustomTypefaceSpan(null, ColorId.textLink), confirm.url))
+            .setRawItems(items)
+            .setIntDelegate((id, result) -> {
+              boolean needSignIn = items.get(0).isSelected();
+              boolean needWriteAccess = items.size() > 1 && items.get(1).isSelected();
+              if (needSignIn) {
+                if (delegate != null) {
+                  delegate.makeActive();
+                  delegate.showProgressDelayed();
+                }
+                tdlib.send(
+                  new TdApi.GetLoginUrl(message.chatId, message.id, button.id, needWriteAccess),
+                  getLoginUrlCallbackStatic(controller, tdlib, view, message, delegate, currentContextId, button, needVerify)
+                );
+              } else {
+                openActionUrl(controller, tdlib, view, delegate, currentContextId, button.url, false);
+              }
+            })
+            .setSettingProcessor((item, itemView, isUpdate) -> {
+              switch (item.getViewType()) {
+                case ListItem.TYPE_CHECKBOX_OPTION:
+                case ListItem.TYPE_CHECKBOX_OPTION_MULTILINE:
+                case ListItem.TYPE_CHECKBOX_OPTION_WITH_AVATAR:
+                  ((CheckBoxView) itemView.getChildAt(0)).setChecked(item.isSelected(), isUpdate);
+                  break;
+              }
+            })
+            .setOnSettingItemClick(confirm.requestWriteAccess ? (itemView, settingsId, item, doneButton, settingsAdapter, window) -> {
+              final int itemId = item.getId();
+              if (itemId == R.id.btn_signIn) {
+                boolean needSignIn = settingsAdapter.getCheckIntResults().get(R.id.btn_signIn) == R.id.btn_signIn;
+                if (!needSignIn) {
+                  items.get(1).setSelected(false);
+                  settingsAdapter.updateValuedSettingById(R.id.btn_allowWriteAccess);
+                }
+              } else if (itemId == R.id.btn_allowWriteAccess) {
+                boolean needWriteAccess = settingsAdapter.getCheckIntResults().get(R.id.btn_allowWriteAccess) == R.id.btn_allowWriteAccess;
+                if (needWriteAccess) {
+                  items.get(0).setSelected(true);
+                  settingsAdapter.updateValuedSettingById(R.id.btn_signIn);
+                }
+              }
+            } : null)
+            .setSaveStr(R.string.Open)
+            .setRawItems(items)
+          );
+          break;
+        default: {
+          Td.assertLoginUrlInfo_7af29c11();
+          throw Td.unsupported(loginUrlInfo);
+        }
+      }
+    });
+  }
+
+  private static Tdlib.ResultHandler<TdApi.HttpUrl> getLoginUrlCallbackStatic (ViewController<?> controller, Tdlib tdlib, View view, TdApi.Message message, @Nullable InlineButtonActionDelegate delegate, int currentContextId, TdApi.InlineKeyboardButtonTypeLoginUrl button, boolean needVerify) {
+    return (httpUrl, error) -> UI.post(() -> {
+      if (delegate != null && currentContextId == delegate.getContextId()) {
+        delegate.makeInactive();
+      }
+
+      if (controller.isDestroyed() || (delegate != null && delegate.isDestroyed())) {
+        return;
+      }
+
+      ViewController<?> c = controller.context().navigation().getCurrentStackItem();
+      if (!(c instanceof MessagesController) || c.getChatId() != message.chatId) {
+        return;
+      }
+
+      if (error != null) {
+        UI.showError(error);
+        openActionUrl(controller, tdlib, view, delegate, currentContextId, button.url, needVerify);
+      } else {
+        tdlib.ui().openUrl(controller, httpUrl.url, createOpenParameters(controller, view, delegate, currentContextId).disableInstantView());
+      }
+    });
+  }
+
+  private static Tdlib.ResultHandler<TdApi.CallbackQueryAnswer> getAnswerCallbackStatic (ViewController<?> controller, Tdlib tdlib, View view, TdApi.Message message, @Nullable InlineButtonActionDelegate delegate, int currentContextId, boolean isGame) {
+    return (answer, error) -> {
+      if (error != null) {
+        if (error.code == 502) {
+          UI.showBotDown(tdlib.messageUsername(message));
+          return;
+        }
+        UI.showError(error);
+        tdlib.ui().post(() -> {
+          if (delegate != null && currentContextId == delegate.getContextId()) {
+            delegate.makeInactive();
+          }
+        });
+      } else {
+        final CharSequence answerText;
+        if (answer.text.isEmpty()) {
+          answerText = null;
+        } else {
+          answerText = Emoji.instance().replaceEmoji(answer.text);
+        }
+
+        final boolean showAlert = answer.showAlert;
+        final String url = answer.url;
+
+        tdlib.ui().post(() -> {
+          if (delegate != null && currentContextId == delegate.getContextId()) {
+            delegate.makeInactive();
+          }
+
+          if (controller.isDestroyed() || (delegate != null && delegate.isDestroyed())) {
+            return;
+          }
+
+          ViewController<?> c = controller.context().navigation().getCurrentStackItem();
+          boolean isMessagesController = c instanceof MessagesController;
+
+          if (c == null || c.getChatId() != message.chatId) {
+            return;
+          }
+
+          if (!StringUtils.isEmpty(url)) {
+            if (isGame && isMessagesController) {
+              ((MessagesController) c).openGame(message.viaBotUserId != 0 ? message.viaBotUserId : Td.getSenderUserId(message), ((TdApi.MessageGame) message.content).game, url, message);
+            } else {
+              c.openLinkAlert(url, createOpenParameters(controller, view, delegate, currentContextId));
+            }
+          }
+          if (answerText != null) {
+            if (showAlert || !isMessagesController) {
+              c.openOkAlert(tdlib.messageUsername(message), answerText);
+            } else {
+              ((MessagesController) c).showCallbackToast(answerText);
+            }
+          }
+        });
+      }
+    };
+  }
+
+  public static class Button implements FactorAnimator.Target, DrawableProvider, TdlibEmojiManager.Watcher {
     private final @NonNull TGMessage parent;
     private final Path path;
     private final Rect dirtyRect;
     private EmojiString wrapper;
     private @Nullable TdApi.InlineKeyboardButtonType type;
+    private @Nullable TdApi.ButtonStyle style;
+    private long iconCustomEmojiId;
+    private int iconStride;
+    private @Nullable TdlibEmojiManager.Entry customEmojiEntry;
+    private boolean customEmojiRequested;
+    private boolean customEmojiDestroyed;
+    private @Nullable ImageFile customEmojiThumbnail, customEmojiImageFile;
+    private @Nullable GifFile customEmojiGifFile;
     private TGInlineKeyboard context;
     private boolean needFakeBold;
 
@@ -439,24 +950,43 @@ public class TGInlineKeyboard {
     private String currencyChar;
     private float currencyCharWidth;
 
+    private static int getIconStride (long iconCustomEmojiId) {
+      return iconCustomEmojiId != 0 ? Screen.dp(26f) : 0;
+    }
+
+    private static int getWrapMaxWidth (int maxWidth, int iconStride) {
+      return iconStride != 0 ? Math.max(1, maxWidth - Screen.dp(7f) - iconStride) : maxWidth;
+    }
+
+    private static boolean styleEquals (@Nullable TdApi.ButtonStyle a, @Nullable TdApi.ButtonStyle b) {
+      if (a == b) {
+        return true;
+      }
+      return a != null && b != null && a.getConstructor() == b.getConstructor();
+    }
+
     public Button (TGInlineKeyboard context, @NonNull TGMessage parent, TdApi.InlineKeyboardButton button, int maxWidth) {
       this.context = context;
       this.parent = parent;
       this.path = new Path();
       this.dirtyRect = new Rect();
+      this.style = button.style;
+      this.iconCustomEmojiId = button.iconCustomEmojiId;
+      this.iconStride = getIconStride(button.iconCustomEmojiId);
       String text = uppercase(cleanButtonText(button.text));
       this.needFakeBold = Text.needFakeBold(text);
       TextPaint textPaint = Paints.getBoldPaint14(needFakeBold);
-      this.wrapper = new EmojiString(text, maxWidth, textPaint);
+      this.wrapper = new EmojiString(text, getWrapMaxWidth(maxWidth, iconStride), textPaint);
       this.type = button.type;
-      if (type.getConstructor() == TdApi.InlineKeyboardButtonTypeBuy.CONSTRUCTOR) {
+      if (type != null && type.getConstructor() == TdApi.InlineKeyboardButtonTypeBuy.CONSTRUCTOR) {
         currencyChar = CurrencyUtils.getCurrencyChar(((TdApi.MessageInvoice) parent.getMessage().content).currency);
         currencyCharWidth = U.measureText(currencyChar, Paints.getBoldTextPaint(CURRENCY_TEXT_SIZE_DP));
       }
+      initCustomEmoji();
     }
 
     public float getPreferredMinWidth () {
-      return wrapper.getPreferredMinWidth();
+      return wrapper.getPreferredMinWidth() + iconStride;
     }
 
     public Button (TGInlineKeyboard context, @NonNull TGMessage parent, String text, @DrawableRes int iconRes, int maxWidth) {
@@ -476,15 +1006,45 @@ public class TGInlineKeyboard {
     }
 
     public void set (TdApi.InlineKeyboardButton button, int maxWidth) {
+      final TdApi.InlineKeyboardButtonType oldType = this.type;
+      final TdApi.ButtonStyle newStyle = button.style;
+      final long newIconCustomEmojiId = button.iconCustomEmojiId;
+      final boolean typeChanged = !Td.equalsTo(oldType, button.type);
+      final boolean styleChanged = !styleEquals(this.style, newStyle);
+      final boolean iconChanged = this.iconCustomEmojiId != newIconCustomEmojiId;
+
       this.type = button.type;
+      this.style = newStyle;
+
+      if (iconChanged) {
+        clearCustomEmoji();
+        this.iconCustomEmojiId = newIconCustomEmojiId;
+        this.iconStride = getIconStride(newIconCustomEmojiId);
+        initCustomEmoji();
+      } else if (newIconCustomEmojiId != 0 && customEmojiDestroyed) {
+        initCustomEmoji();
+      }
+
+      if (typeChanged) {
+        if (this.type != null && this.type.getConstructor() == TdApi.InlineKeyboardButtonTypeBuy.CONSTRUCTOR) {
+          currencyChar = CurrencyUtils.getCurrencyChar(((TdApi.MessageInvoice) parent.getMessage().content).currency);
+          currencyCharWidth = U.measureText(currencyChar, Paints.getBoldTextPaint(CURRENCY_TEXT_SIZE_DP));
+        } else {
+          currencyChar = null;
+          currencyCharWidth = 0f;
+        }
+      }
+
       String text = uppercase(cleanButtonText(button.text));
-      final boolean reset = !wrapper.getText().equals(text);
-      if (reset || wrapper.getMaxWidth() != maxWidth) {
+      final int wrapMaxWidth = getWrapMaxWidth(maxWidth, iconStride);
+      final boolean textChanged = !wrapper.getText().equals(text);
+      final boolean reset = textChanged || styleChanged || iconChanged;
+      if (textChanged || iconChanged || wrapper.getMaxWidth() != wrapMaxWidth) {
         this.needFakeBold = Text.needFakeBold(text);
         TextPaint textPaint = Paints.getBoldPaint14(needFakeBold);
-        this.wrapper = new EmojiString(uppercase(text), maxWidth, textPaint);
+        this.wrapper = new EmojiString(text, wrapMaxWidth, textPaint);
       }
-      if (reset || !Td.equalsTo(type, button.type)) {
+      if (reset || typeChanged) {
         if (contextId == Integer.MAX_VALUE) {
           contextId = 0;
         } else {
@@ -500,6 +1060,107 @@ public class TGInlineKeyboard {
           forceResetSelection();
         }
         forceHideProgress();
+      }
+    }
+
+    private void initCustomEmoji () {
+      customEmojiDestroyed = false;
+      customEmojiRequested = false;
+      customEmojiEntry = null;
+      customEmojiThumbnail = null;
+      customEmojiImageFile = null;
+      customEmojiGifFile = null;
+      if (iconCustomEmojiId != 0) {
+        customEmojiEntry = parent.tdlib().emoji().findOrPostponeRequest(iconCustomEmojiId, this);
+        if (customEmojiEntry != null && !customEmojiEntry.isNotFound()) {
+          buildCustomEmoji(customEmojiEntry);
+        }
+      }
+    }
+
+    private void clearCustomEmoji () {
+      customEmojiDestroyed = true;
+      if (iconCustomEmojiId != 0 && customEmojiEntry == null) {
+        parent.tdlib().emoji().forgetWatcher(iconCustomEmojiId, this);
+      }
+      customEmojiEntry = null;
+      customEmojiRequested = false;
+      customEmojiThumbnail = null;
+      customEmojiImageFile = null;
+      customEmojiGifFile = null;
+    }
+
+    private void buildCustomEmoji (@NonNull TdlibEmojiManager.Entry entry) {
+      TdApi.Sticker sticker = entry.value;
+      if (sticker == null) {
+        return;
+      }
+      final int size = Screen.dp(20f);
+      Tdlib tdlib = parent.tdlib();
+      customEmojiThumbnail = TD.toImageFile(tdlib, sticker.thumbnail);
+      if (customEmojiThumbnail != null) {
+        customEmojiThumbnail.setSize(size);
+        customEmojiThumbnail.setScaleType(ImageFile.FIT_CENTER);
+        customEmojiThumbnail.setNoBlur();
+      }
+      customEmojiImageFile = null;
+      customEmojiGifFile = null;
+      switch (sticker.format.getConstructor()) {
+        case TdApi.StickerFormatTgs.CONSTRUCTOR:
+        case TdApi.StickerFormatWebm.CONSTRUCTOR: {
+          customEmojiGifFile = new GifFile(tdlib, sticker);
+          customEmojiGifFile.setScaleType(GifFile.FIT_CENTER);
+          customEmojiGifFile.setOptimizationMode(GifFile.OptimizationMode.EMOJI);
+          customEmojiGifFile.setRequestedSize(size);
+          break;
+        }
+        case TdApi.StickerFormatWebp.CONSTRUCTOR: {
+          customEmojiImageFile = new ImageFile(tdlib, sticker.sticker);
+          customEmojiImageFile.setSize(size);
+          customEmojiImageFile.setScaleType(ImageFile.FIT_CENTER);
+          customEmojiImageFile.setNoBlur();
+          break;
+        }
+      }
+    }
+
+    @TdlibThread
+    @Override
+    public void onCustomEmojiLoaded (TdlibEmojiManager emojiManager, TdlibEmojiManager.Entry entry) {
+      if (customEmojiDestroyed || entry.customEmojiId != iconCustomEmojiId) {
+        return;
+      }
+      this.customEmojiEntry = entry;
+      if (!entry.isNotFound()) {
+        buildCustomEmoji(entry);
+      }
+      parent.tdlib().ui().post(() -> {
+        if (!customEmojiDestroyed && !parent.isDestroyed()) {
+          parent.invalidateInlineKeyboardMedia();
+        }
+      });
+    }
+
+    public void requestMedia (ComplexReceiver receiver, long key) {
+      if (iconCustomEmojiId == 0 || customEmojiDestroyed) {
+        receiver.clearReceivers(key);
+        return;
+      }
+      if (customEmojiEntry == null && !customEmojiRequested) {
+        parent.tdlib().emoji().performPostponedRequests();
+        customEmojiRequested = true;
+      }
+      DoubleImageReceiver preview = receiver.getPreviewReceiver(key);
+      preview.requestFile(null, customEmojiThumbnail);
+      if (customEmojiImageFile != null) {
+        receiver.getImageReceiver(key).requestFile(customEmojiImageFile);
+        receiver.getGifReceiver(key).clear();
+      } else if (customEmojiGifFile != null) {
+        receiver.getGifReceiver(key).requestFile(customEmojiGifFile);
+        receiver.getImageReceiver(key).clear();
+      } else {
+        receiver.getImageReceiver(key).clear();
+        receiver.getGifReceiver(key).clear();
       }
     }
 
@@ -520,6 +1181,10 @@ public class TGInlineKeyboard {
     private static final float CUSTOM_ICON_PADDING = 2f;
 
     public void draw (MessageView view, Canvas c, int cx, int cy, int buttonWidth, int buttonHeight, int strokePadding, RectF rounder, int row, int column) {
+      draw(view, c, cx, cy, buttonWidth, buttonHeight, strokePadding, rounder, row, column, view != null ? view.getTextMediaReceiver() : null, -1L);
+    }
+
+    public void draw (MessageView view, Canvas c, int cx, int cy, int buttonWidth, int buttonHeight, int strokePadding, RectF rounder, int row, int column, @Nullable ComplexReceiver textMediaReceiver, long mediaKey) {
       final int right = cx + buttonWidth;
       final int bottom = cy + buttonHeight;
       final int radius = Screen.dp(context.context.useBubbles() && isCustom ? Theme.getBubbleMergeRadius() : 6f);
@@ -547,13 +1212,20 @@ public class TGInlineKeyboard {
       }
 
       final boolean useBubbleMode = useWhiteMode();
-      // float darkFactor = Theme.getDarkFactor();
+      final boolean isStyled = !isCustom && Theme.isStyledButton(style);
+      final int styleOverlayColor = isStyled ? ColorUtils.alphaColor(0.7f, Theme.getButtonStyleColor(style)) : 0;
       int inlineOutlineColor = customColorId != ColorId.NONE ? Theme.getColor(customColorId) : Theme.inlineOutlineColor(isOutBubble);
       int fillingColor = 0;
 
       if (useBubbleMode) {
         c.drawRoundRect(rounder, radius, radius, Paints.fillingPaint(fillingColor = context.context.getBubbleButtonBackgroundColor()));
+        if (isStyled) {
+          c.drawRoundRect(rounder, radius, radius, Paints.fillingPaint(styleOverlayColor));
+        }
       } else {
+        if (isStyled) {
+          c.drawRoundRect(rounder, radius, radius, Paints.fillingPaint(styleOverlayColor));
+        }
         Paint paint = Paints.getInlineButtonOuterPaint();
         paint.setColor(inlineOutlineColor);
         c.drawRoundRect(rounder, radius, radius, paint);
@@ -592,7 +1264,7 @@ public class TGInlineKeyboard {
 
       //noinspection ConstantConditions
       final float textColorFactor = ALLOW_INVERSE ? (selectionFactor * activeFactor * (1f - fadeFactor)) : ALLOW_ALWAYS_ACTIVE ? selectionFactor * (1f - fadeFactor) : 0f;
-      final int textColor = useBubbleMode ? context.context.getBubbleButtonTextColor() : ColorUtils.fromToArgb(customColorId != ColorId.NONE ? Theme.getColor(customColorId) :Theme.inlineTextColor(isOutBubble), Theme.inlineTextActiveColor(), textColorFactor);
+      final int textColor = isStyled ? 0xFFFFFFFF : (useBubbleMode ? context.context.getBubbleButtonTextColor() : ColorUtils.fromToArgb(customColorId != ColorId.NONE ? Theme.getColor(customColorId) :Theme.inlineTextColor(isOutBubble), Theme.inlineTextActiveColor(), textColorFactor));
 
       int textX = cx + getButtonPadding();
       if (customIconRes != 0) {
@@ -617,6 +1289,18 @@ public class TGInlineKeyboard {
           cy + buttonHeight / 2 - drawable.getMinimumHeight() / 2,
           Paints.getPorterDuffPaint(textColor)
         );
+      } else if (iconCustomEmojiId != 0) {
+        final int emojiSize = Screen.dp(20f);
+        final int emojiGap = Screen.dp(6f);
+        final int titleWidth = wrapper.getMaxLineWidth();
+        final int totalWidth = emojiSize + emojiGap + titleWidth;
+        final float contentStartX = cx + Math.max(getButtonPadding(), (buttonWidth - totalWidth) / 2f);
+        final int emojiLeft = Math.round(contentStartX);
+        final int emojiTop = cy + (buttonHeight - emojiSize) / 2;
+        textX = Math.round(contentStartX + emojiSize + emojiGap - (wrapper.getWidth() - titleWidth) / 2f);
+        if (textMediaReceiver != null && mediaKey < 0 && customEmojiEntry != null && !customEmojiEntry.isNotFound()) {
+          drawCustomEmoji(c, textMediaReceiver, mediaKey, emojiLeft, emojiTop, emojiSize, textColor);
+        }
       }
       Paints.getBoldPaint14(needFakeBold, Theme.inlineTextColor(isOutBubble));
       wrapper.draw(c, textX, cy + Screen.dp(12f), textColor, true);
@@ -648,7 +1332,9 @@ public class TGInlineKeyboard {
             Drawable icon = getSparseDrawable(iconRes, ColorId.NONE);
             int padding = Screen.dp(paddingDp);
             final Paint paint;
-            if (useBubbleMode) {
+            if (isStyled) {
+              paint = Paints.getPorterDuffPaint(progressFactor == 0f ? 0xFFFFFFFF : ColorUtils.alphaColor(1f - progressFactor, 0xFFFFFFFF));
+            } else if (useBubbleMode) {
               paint = progressFactor == 0f ?
                 Paints.getInlineBubbleIconPaint(textColor) :
                 Paints.getPorterDuffPaint(ColorUtils.alphaColor(1f - progressFactor, textColor));
@@ -666,7 +1352,7 @@ public class TGInlineKeyboard {
               dirtyRect.top + padding,
               paint
             );
-            drawProgress(c, useBubbleMode, textColorFactor);
+            drawProgress(c, useBubbleMode, isStyled, textColorFactor);
             break;
           }
           case TdApi.InlineKeyboardButtonTypeUrl.CONSTRUCTOR: {
@@ -676,7 +1362,8 @@ public class TGInlineKeyboard {
               R.drawable.deproko_baseline_link_arrow_20,
               dirtyRect.right - icon.getMinimumWidth(),
               dirtyRect.top,
-              useBubbleMode ? Paints.getInlineBubbleIconPaint(textColor) :
+              isStyled ? Paints.getPorterDuffPaint(0xFFFFFFFF) :
+                useBubbleMode ? Paints.getInlineBubbleIconPaint(textColor) :
                 textColorFactor == 0f ? Paints.getInlineIconPorterDuffPaint(isOutBubble) :
                 Paints.getPorterDuffPaint(
                   ColorUtils.fromToArgb(iconColor, Theme.inlineTextActiveColor(), textColorFactor)
@@ -693,31 +1380,54 @@ public class TGInlineKeyboard {
               R.drawable.deproko_baseline_link_arrow_20,
               dirtyRect.right - icon.getMinimumWidth(),
               dirtyRect.top,
-              useBubbleMode ?
-                Paints.getInlineBubbleIconPaint(
-                  ColorUtils.alphaColor(1f - progressFactor, textColor)
-                ) :
-                textColorFactor == 0f && progressFactor == 1f ?
-                  Paints.getInlineIconPorterDuffPaint(isOutBubble) :
-                  Paints.getPorterDuffPaint(ColorUtils.alphaColor(1f - progressFactor, activeColor))
+              isStyled ?
+                Paints.getPorterDuffPaint(ColorUtils.alphaColor(1f - progressFactor, 0xFFFFFFFF)) :
+                useBubbleMode ?
+                  Paints.getInlineBubbleIconPaint(
+                    ColorUtils.alphaColor(1f - progressFactor, textColor)
+                  ) :
+                  textColorFactor == 0f && progressFactor == 1f ?
+                    Paints.getInlineIconPorterDuffPaint(isOutBubble) :
+                    Paints.getPorterDuffPaint(ColorUtils.alphaColor(1f - progressFactor, activeColor))
             );
-            drawProgress(c, useBubbleMode, textColorFactor);
+            drawProgress(c, useBubbleMode, isStyled, textColorFactor);
             break;
           }
           case TdApi.InlineKeyboardButtonTypeBuy.CONSTRUCTOR: {
             if (!StringUtils.isEmpty(currencyChar)) {
-              int color = ColorUtils.alphaColor(1f - progressFactor, useBubbleMode ? textColor : ColorUtils.fromToArgb(iconColor, Theme.inlineTextActiveColor(), textColorFactor));
+              int color = ColorUtils.alphaColor(1f - progressFactor, isStyled ? 0xFFFFFFFF : (useBubbleMode ? textColor : ColorUtils.fromToArgb(iconColor, Theme.inlineTextActiveColor(), textColorFactor)));
               c.drawText(currencyChar, dirtyRect.right - Screen.dp(6f) - currencyCharWidth, dirtyRect.top + getStrokePadding() + Screen.dp(12f), Paints.getBoldTextPaint(CURRENCY_TEXT_SIZE_DP, color));
             }
-            drawProgress(c, useBubbleMode, textColorFactor);
+            drawProgress(c, useBubbleMode, isStyled, textColorFactor);
             break;
           }
           case TdApi.InlineKeyboardButtonTypeCallback.CONSTRUCTOR:
           case TdApi.InlineKeyboardButtonTypeCallbackGame.CONSTRUCTOR: {
-            drawProgress(c, useBubbleMode, textColorFactor);
+            drawProgress(c, useBubbleMode, isStyled, textColorFactor);
             break;
           }
-          case TdApi.InlineKeyboardButtonTypeCopyText.CONSTRUCTOR:
+          case TdApi.InlineKeyboardButtonTypeCopyText.CONSTRUCTOR: {
+            Drawable icon = getSparseDrawable(R.drawable.baseline_content_copy_18, ColorId.NONE);
+            int padding = Screen.dp(4f);
+            final Paint paint;
+            if (isStyled) {
+              paint = Paints.getPorterDuffPaint(0xFFFFFFFF);
+            } else if (useBubbleMode) {
+              paint = Paints.getInlineBubbleIconPaint(textColor);
+            } else if (textColorFactor == 0f) {
+              paint = Paints.getInlineIconPorterDuffPaint(isOutBubble);
+            } else {
+              paint = Paints.getPorterDuffPaint(ColorUtils.fromToArgb(iconColor, Theme.inlineTextActiveColor(), textColorFactor));
+            }
+            Icons.drawBitmap(
+              c,
+              R.drawable.baseline_content_copy_18,
+              dirtyRect.right - icon.getMinimumWidth() - padding,
+              dirtyRect.top + padding,
+              paint
+            );
+            break;
+          }
           case TdApi.InlineKeyboardButtonTypeWebApp.CONSTRUCTOR:
           case TdApi.InlineKeyboardButtonTypeDisabled.CONSTRUCTOR:
             break;
@@ -727,14 +1437,61 @@ public class TGInlineKeyboard {
           }
         }
       } else {
-        drawProgress(c, useBubbleMode, textColorFactor);
+        drawProgress(c, useBubbleMode, isStyled, textColorFactor);
         // TODO
       }
     }
 
-    private void drawProgress (Canvas c, boolean useBubbleMode, float textColorFactor) {
+    private void drawCustomEmoji (Canvas c, ComplexReceiver receiver, long mediaKey, int left, int top, int size, int tintColor) {
+      final int right = left + size;
+      final int bottom = top + size;
+      final boolean needRepainting = customEmojiEntry != null && customEmojiEntry.value != null && TD.needThemedColorFilter(customEmojiEntry.value);
+      final float scale = customEmojiEntry != null && customEmojiEntry.value != null ? TextMedia.getScale(customEmojiEntry.value, size) : 1f;
+      final int restoreToCount;
+      if (scale != 1f) {
+        restoreToCount = Views.save(c);
+        c.scale(scale, scale, left + size / 2f, top + size / 2f);
+      } else {
+        restoreToCount = -1;
+      }
+      Receiver content;
+      if (customEmojiImageFile != null) {
+        ImageReceiver image = receiver.getImageReceiver(mediaKey);
+        image.setBounds(left, top, right, bottom);
+        content = image;
+      } else if (customEmojiGifFile != null) {
+        GifReceiver gif = receiver.getGifReceiver(mediaKey);
+        gif.setBounds(left, top, right, bottom);
+        content = gif;
+      } else {
+        content = null;
+      }
+      DoubleImageReceiver preview = content == null || content.needPlaceholder() ? receiver.getPreviewReceiver(mediaKey) : null;
+      if (preview != null) {
+        if (needRepainting) {
+          preview.setPorterDuffColorFilter(tintColor);
+        } else {
+          preview.disablePorterDuffColorFilter();
+        }
+        preview.setBounds(left, top, right, bottom);
+        preview.draw(c);
+      }
+      if (content != null) {
+        if (needRepainting) {
+          content.setPorterDuffColorFilter(tintColor);
+        } else {
+          content.disablePorterDuffColorFilter();
+        }
+        content.draw(c);
+      }
+      if (scale != 1f) {
+        Views.restore(c, restoreToCount);
+      }
+    }
+
+    private void drawProgress (Canvas c, boolean useBubbleMode, boolean isStyled, float textColorFactor) {
       if (progress != null) {
-        final int color = useBubbleMode ?  context.context.getBubbleButtonTextColor() : ColorUtils.fromToArgb(customColorId != ColorId.NONE ? Theme.getColor(customColorId) :Theme.inlineIconColor(context.context != null && context.context.isOutgoingBubble()), Theme.inlineTextActiveColor(), textColorFactor);
+        final int color = isStyled ? 0xFFFFFFFF : (useBubbleMode ? context.context.getBubbleButtonTextColor() : ColorUtils.fromToArgb(customColorId != ColorId.NONE ? Theme.getColor(customColorId) :Theme.inlineIconColor(context.context != null && context.context.isOutgoingBubble()), Theme.inlineTextActiveColor(), textColorFactor));
         final int progressColor = ColorUtils.color((int) ((float) Color.alpha(color) * progressFactor), color);
         progress.forceColor(progressColor);
         progress.draw(c);
@@ -892,11 +1649,18 @@ public class TGInlineKeyboard {
                   return true;
                 }
                 break;
+              case TdApi.InlineKeyboardButtonTypeCopyText.CONSTRUCTOR: {
+                String copyText = ((TdApi.InlineKeyboardButtonTypeCopyText) type).text;
+                if (copyText != null) {
+                  UI.copyText(copyText, R.string.CopiedText);
+                  return true;
+                }
+                break;
+              }
               case TdApi.InlineKeyboardButtonTypeBuy.CONSTRUCTOR:
               case TdApi.InlineKeyboardButtonTypeCallback.CONSTRUCTOR:
               case TdApi.InlineKeyboardButtonTypeCallbackGame.CONSTRUCTOR:
               case TdApi.InlineKeyboardButtonTypeCallbackWithPassword.CONSTRUCTOR:
-              case TdApi.InlineKeyboardButtonTypeCopyText.CONSTRUCTOR:
               case TdApi.InlineKeyboardButtonTypeDisabled.CONSTRUCTOR:
               case TdApi.InlineKeyboardButtonTypeSwitchInline.CONSTRUCTOR:
               case TdApi.InlineKeyboardButtonTypeUser.CONSTRUCTOR:
@@ -1099,10 +1863,6 @@ public class TGInlineKeyboard {
       return parent.openParameters().tooltip(this.contextId == contextId ? tooltip(view) : null);
     }
 
-    private void openUrl (int contextId, View view, String url, boolean needVerify) {
-      context.context.tdlib().ui().openUrl(context.context.controller(), url, openParameters(contextId, view).requireOpenPrompt(needVerify));
-    }
-
     public void showTooltip (View view, int stringRes) {
       showTooltip(view, Lang.getString(stringRes));
     }
@@ -1114,6 +1874,68 @@ public class TGInlineKeyboard {
     public void showTooltip (View view, CharSequence text) {
       tooltipBuilder(view).show(parent.tdlib(), text).hideDelayed();
     }
+
+    private final InlineButtonActionDelegate actionDelegate = new InlineButtonActionDelegate() {
+      @Override
+      public void makeActive () {
+        Button.this.makeActive();
+      }
+
+      @Override
+      public void makeInactive () {
+        Button.this.makeInactive();
+      }
+
+      @Override
+      public void showProgressDelayed () {
+        Button.this.showProgressDelayed();
+      }
+
+      @Override
+      public void showProgressImmediately () {
+        Button.this.cancelDelayedProgress();
+        Button.this.animateProgressFactor(1f);
+      }
+
+      @Override
+      public int getContextId () {
+        return Button.this.getContextId();
+      }
+
+      @Override
+      public void setActionBlocked (boolean blocked) {
+        if (blocked) {
+          flags |= FLAG_BLOCKED;
+        } else {
+          flags &= ~FLAG_BLOCKED;
+        }
+      }
+
+      @Override
+      public void getTargetBounds (@NonNull Rect outRect) {
+        outRect.set(dirtyRect);
+      }
+
+      @Override
+      public void onTooltipBuild (@NonNull TooltipOverlayView.TooltipInfo tooltip) {
+        currentTooltip = tooltip;
+      }
+
+      @Override
+      public @Nullable ViewProvider getViewProvider () {
+        return parent.currentViews;
+      }
+
+      @Override
+      public @NonNull TdlibUi.UrlOpenParameters createOpenParameters () {
+        return parent.openParameters();
+      }
+
+      @Override
+      public boolean isDestroyed () {
+        return parent.isDestroyed();
+      }
+    };
 
     private void performAction (View view, boolean needVerify) {
       if (isActive()) {
@@ -1136,8 +1958,6 @@ public class TGInlineKeyboard {
         return;
       }
 
-      final int currentContextId = this.contextId;
-
       if (parent.isSponsoredMessage()) {
         makeActive();
         showProgressDelayed();
@@ -1147,348 +1967,11 @@ public class TGInlineKeyboard {
         return;
       }
 
-      switch (type.getConstructor()) {
-        case TdApi.InlineKeyboardButtonTypeBuy.CONSTRUCTOR:
-        case TdApi.InlineKeyboardButtonTypeCopyText.CONSTRUCTOR:
-        case TdApi.InlineKeyboardButtonTypeWebApp.CONSTRUCTOR:
-          // TODO
-          break;
-
-        case TdApi.InlineKeyboardButtonTypeCallbackWithPassword.CONSTRUCTOR: {
-          final TdApi.InlineKeyboardButtonTypeCallbackWithPassword callbackWithPassword = (TdApi.InlineKeyboardButtonTypeCallbackWithPassword) type;
-          final byte[] data = callbackWithPassword.data;
-          final boolean isBotTransfer = Td.isBotOwnershipTransfer(callbackWithPassword) && context.context.tdlib().isBotFatherChat(parent.getChatId());
-
-          makeActive();
-          showProgressDelayed();
-
-          RunnableData<CharSequence> act = alertText -> {
-            context.context.tdlib.ui().requestTransferOwnership(context.context.messagesController(), alertText, new TdlibUi.OwnershipTransferListener() {
-              @Override
-              public void onOwnershipTransferAbilityChecked (TdApi.Object result) {
-                if (currentContextId == contextId) {
-                  makeInactive();
-                }
-              }
-
-              @Override
-              public void onOwnershipTransferConfirmed (String password) {
-                if (currentContextId == contextId) {
-                  makeActive();
-                  cancelDelayedProgress();
-                  animateProgressFactor(1f);
-                }
-                context.context.tdlib.send(new TdApi.GetCallbackQueryAnswer(parent.getChatId(), context.messageId, new TdApi.CallbackQueryPayloadDataWithPassword(password, data)), getAnswerCallback(currentContextId, view,false));
-              }
-            });
-          };
-
-          if (isBotTransfer) {
-            TD.BotTransferInfo transferInfo = TD.parseBotTransferInfo(callbackWithPassword);
-            if (transferInfo != null) {
-              AtomicInteger remaining = new AtomicInteger(2);
-              Client.ResultHandler handler = ignored -> {
-                if (remaining.decrementAndGet() == 0) {
-                  TdApi.User botUser = context.context.tdlib.cache().user(transferInfo.botUserId);
-                  TdApi.User targetUser = context.context.tdlib.cache().user(transferInfo.targetOwnerUserId);
-
-                  context.context.tdlib.ui().post(() -> {
-                    if (currentContextId == contextId) {
-                      CharSequence alertText;
-                      if (botUser != null && targetUser != null) {
-                        alertText = Lang.getMarkdownString(context.context.messagesController(),
-                          R.string.TransferOwnershipAlertBotName,
-                          (target, argStart, argEnd, argIndex, needFakeBold) -> Lang.newUserSpan(context.context.controller(), argIndex == 0 ? transferInfo.botUserId : transferInfo.targetOwnerUserId),
-                          context.context.tdlib.cache().userName(transferInfo.botUserId),
-                          context.context.tdlib.cache().userName(transferInfo.targetOwnerUserId)
-                        );
-                      } else {
-                        alertText = Lang.getMarkdownString(context.context.messagesController(),
-                          R.string.TransferOwnershipAlertBot
-                        );
-                      }
-                      act.runWithData(alertText);
-                    }
-                  });
-                }
-              };
-              context.context.tdlib.client().send(new TdApi.GetUser(transferInfo.botUserId), handler);
-              context.context.tdlib.client().send(new TdApi.GetUser(transferInfo.targetOwnerUserId), handler);
-            } else {
-              act.runWithData(Lang.getMarkdownString(context.context.messagesController(),
-                R.string.TransferOwnershipAlertBot
-              ));
-            }
-          } else {
-            act.runWithData(Lang.getMarkdownString(context.context.messagesController(),
-              R.string.TransferOwnershipAlertUnknown
-            ));
-          }
-
-          break;
-        }
-        case TdApi.InlineKeyboardButtonTypeCallback.CONSTRUCTOR: {
-          makeActive();
-          showProgressDelayed();
-
-          final byte[] data = ((TdApi.InlineKeyboardButtonTypeCallback) type).data;
-          context.context.tdlib().send(new TdApi.GetCallbackQueryAnswer(parent.getChatId(), context.messageId, new TdApi.CallbackQueryPayloadData(data)), getAnswerCallback(currentContextId, view,false));
-
-          break;
-        }
-        case TdApi.InlineKeyboardButtonTypeCallbackGame.CONSTRUCTOR: {
-          if (!Td.isGame(parent.getMessage().content)) {
-            break;
-          }
-
-          TdApi.MessageGame game = ((TdApi.MessageGame) parent.getMessage().content);
-          final String data = game.game.shortName;
-          if (!context.context.messagesController().callNonAnonymousProtection(context.context.getId() + game.game.id, context.context, (targetView, outRect) -> outRect.set(dirtyRect))) {
-            break;
-          }
-
-          makeActive();
-          showProgressDelayed();
-
-          context.context.tdlib().send(new TdApi.GetCallbackQueryAnswer(parent.getChatId(), context.messageId, new TdApi.CallbackQueryPayloadGame(data)), getAnswerCallback(currentContextId, view, true));
-          break;
-        }
-        case TdApi.InlineKeyboardButtonTypeUser.CONSTRUCTOR: {
-          final TdApi.InlineKeyboardButtonTypeUser user = (TdApi.InlineKeyboardButtonTypeUser) type;
-          // context.context.tdlib().ui().openPrivateChat(context.context.controller(), user.userId, new TdlibUi.ChatOpenParameters().keepStack().urlOpenParameters(openParameters(currentContextId, view)));
-          context.context.tdlib().ui().openPrivateProfile(context.context, user.userId, openParameters(currentContextId, view));
-          break;
-        }
-        case TdApi.InlineKeyboardButtonTypeSwitchInline.CONSTRUCTOR: {
-          final TdApi.InlineKeyboardButtonTypeSwitchInline switchInline = (TdApi.InlineKeyboardButtonTypeSwitchInline) type;
-
-          flags |= FLAG_BLOCKED;
-          UI.post(() -> {
-            flags &= ~FLAG_BLOCKED;
-            ViewController<?> c = parent.context().navigation().getCurrentStackItem();
-            if (c instanceof MessagesController) {
-              TdApi.Message msg = parent.getMessage();
-              ((MessagesController) c).switchInline(msg.viaBotUserId != 0 ? msg.viaBotUserId : Td.getSenderUserId(msg), switchInline);
-            }
-          }, ANIMATION_DURATION / 2);
-          break;
-        }
-        case TdApi.InlineKeyboardButtonTypeUrl.CONSTRUCTOR: {
-          final String url = ((TdApi.InlineKeyboardButtonTypeUrl) type).url;
-          flags |= FLAG_BLOCKED;
-          UI.post(() -> {
-            flags &= ~FLAG_BLOCKED;
-            openUrl(currentContextId, view, url, needVerify);
-          }, ANIMATION_DURATION / 2);
-          break;
-        }
-        case TdApi.InlineKeyboardButtonTypeLoginUrl.CONSTRUCTOR: {
-          makeActive();
-          showProgressDelayed();
-
-          TdApi.InlineKeyboardButtonTypeLoginUrl button = (TdApi.InlineKeyboardButtonTypeLoginUrl) type;
-          context.context.tdlib().send(new TdApi.GetLoginUrlInfo(context.context.getChatId(), context.messageId, button.id), getLoginCallback(currentContextId, view, button, needVerify));
-          break;
-        }
-        case TdApi.InlineKeyboardButtonTypeDisabled.CONSTRUCTOR: {
-          // Do nothing, button is disabled
-          break;
-        }
-        default: {
-          Td.assertInlineKeyboardButtonType_3a46e70a();
-          throw Td.unsupported(type);
-        }
+      TdApi.Message targetMessage = parent.findReplyMarkupMessage();
+      if (targetMessage == null) {
+        targetMessage = parent.getMessage();
       }
-    }
-
-    private Tdlib.ResultHandler<TdApi.LoginUrlInfo> getLoginCallback (final int currentContextId, final View view, final TdApi.InlineKeyboardButtonTypeLoginUrl button, final boolean needVerify) {
-      return (loginUrlInfo, error) -> UI.post(() -> {
-        if (currentContextId == contextId) {
-          makeInactive();
-        }
-
-        if (parent.isDestroyed()) {
-          return;
-        }
-
-        ViewController<?> c = parent.context().navigation().getCurrentStackItem();
-        if (!(c instanceof MessagesController) || c.getChatId() != parent.getChatId()) {
-          return;
-        }
-
-        if (error != null) {
-          UI.showError(error);
-          openUrl(currentContextId, view, button.url, needVerify);
-          return;
-        }
-
-        switch (loginUrlInfo.getConstructor()) {
-          case TdApi.LoginUrlInfoOpen.CONSTRUCTOR: {
-            TdApi.LoginUrlInfoOpen open = (TdApi.LoginUrlInfoOpen) loginUrlInfo;
-            context.context.tdlib().ui()
-              .openUrl(context.context.controller(), open.url, openParameters(currentContextId, view)
-              .disableInstantView()
-              .requireOpenPrompt(!open.skipConfirmation));
-            break;
-          }
-          case TdApi.LoginUrlInfoRequestConfirmation.CONSTRUCTOR:
-            TdApi.LoginUrlInfoRequestConfirmation confirm = (TdApi.LoginUrlInfoRequestConfirmation) loginUrlInfo;
-            List<ListItem> items = new ArrayList<>();
-            items.add(new ListItem(ListItem.TYPE_CHECKBOX_OPTION_MULTILINE,
-              R.id.btn_signIn, 0,
-              Lang.getString(R.string.LogInAsOn,
-                (target, argStart, argEnd, argIndex, needFakeBold) -> argIndex == 1 ?
-                  new CustomTypefaceSpan(null, ColorId.textLink) :
-                  Lang.newBoldSpan(needFakeBold),
-                context.context.tdlib().accountName(),
-                confirm.domain),
-              true
-            ));
-            if (confirm.requestWriteAccess) {
-              items.add(new ListItem(ListItem.TYPE_CHECKBOX_OPTION_MULTILINE,
-                R.id.btn_allowWriteAccess,
-                0,
-                Lang.getString(R.string.AllowWriteAccess, Lang.boldCreator(), context.context.tdlib().cache().userName(confirm.botUserId)),
-                true
-              ));
-            }
-            context.context.controller().showSettings(
-              new SettingsWrapBuilder(R.id.btn_open)
-              .addHeaderItem(Lang.getString(R.string.OpenLinkConfirm, (target, argStart, argEnd, spanIndex, needFakeBold) -> new CustomTypefaceSpan(null, ColorId.textLink), confirm.url))
-              .setRawItems(items)
-              .setIntDelegate((id, result) -> {
-                boolean needSignIn = items.get(0).isSelected();
-                boolean needWriteAccess = items.size() > 1 && items.get(1).isSelected();
-                if (needSignIn) {
-                  makeActive();
-                  showProgressDelayed();
-                  context.context.tdlib().send(new TdApi.GetLoginUrl(parent.getChatId(), context.messageId, button.id, needWriteAccess), getLoginUrlCallback(currentContextId, view, button, needVerify));
-                } else {
-                  openUrl(currentContextId, view, button.url, false);
-                }
-              })
-                .setSettingProcessor((item, itemView, isUpdate) -> {
-                  switch (item.getViewType()) {
-                    case ListItem.TYPE_CHECKBOX_OPTION:
-                    case ListItem.TYPE_CHECKBOX_OPTION_MULTILINE:
-                    case ListItem.TYPE_CHECKBOX_OPTION_WITH_AVATAR:
-                      ((CheckBoxView) itemView.getChildAt(0)).setChecked(item.isSelected(), isUpdate);
-                      break;
-                  }
-                })
-              .setOnSettingItemClick(confirm.requestWriteAccess ? (itemView, settingsId, item, doneButton, settingsAdapter, window) -> {
-                final int itemId = item.getId();
-                if (itemId == R.id.btn_signIn) {
-                  boolean needSignIn = settingsAdapter.getCheckIntResults().get(R.id.btn_signIn) == R.id.btn_signIn;
-                  if (!needSignIn) {
-                    // settingsAdapter.setToggledById(R.id.btn_allowWriteAccess, false);
-                    items.get(1).setSelected(false);
-                    settingsAdapter.updateValuedSettingById(R.id.btn_allowWriteAccess);
-                  }
-                } else if (itemId == R.id.btn_allowWriteAccess) {
-                  boolean needWriteAccess = settingsAdapter.getCheckIntResults().get(R.id.btn_allowWriteAccess) == R.id.btn_allowWriteAccess;
-                  if (needWriteAccess) {
-                    // settingsAdapter.setToggledById(R.id.btn_signIn, true);
-                    items.get(0).setSelected(true);
-                    settingsAdapter.updateValuedSettingById(R.id.btn_signIn);
-                  }
-                }
-              } : null)
-              .setSaveStr(R.string.Open)
-              .setRawItems(items)
-            );
-            break;
-          default: {
-            Td.assertLoginUrlInfo_7af29c11();
-            throw Td.unsupported(loginUrlInfo);
-          }
-        }
-      });
-    }
-
-    private Tdlib.ResultHandler<TdApi.HttpUrl> getLoginUrlCallback (final int currentContextId, final View view, final TdApi.InlineKeyboardButtonTypeLoginUrl button, final boolean needVerify) {
-      return (httpUrl, error) -> UI.post(() -> {
-        // TODO unify this piece of code into the one
-        if (currentContextId == contextId) {
-          makeInactive();
-        }
-
-        if (parent.isDestroyed()) {
-          return;
-        }
-
-        ViewController<?> c = parent.context().navigation().getCurrentStackItem();
-        if (!(c instanceof MessagesController) || c.getChatId() != parent.getChatId()) {
-          return;
-        }
-
-        if (error != null) {
-          UI.showError(error);
-          openUrl(currentContextId, view, button.url, needVerify);
-        } else {
-          context.context.tdlib().ui().openUrl(context.context.controller(), httpUrl.url, openParameters(currentContextId, view).disableInstantView());
-        }
-      });
-    }
-
-    private Tdlib.ResultHandler<TdApi.CallbackQueryAnswer> getAnswerCallback (final int currentContextId, final View view, final boolean isGame) {
-      return (answer, error) -> {
-        if (error != null) {
-          if (error.code == 502) {
-            UI.showBotDown(context.context.tdlib().messageUsername(parent.getMessage()));
-            return;
-          }
-          UI.showError(error);
-          context.context.tdlib().ui().post(() -> {
-            if (currentContextId == contextId) {
-              makeInactive();
-            }
-          });
-        } else {
-          final CharSequence answerText;
-          if (answer.text.isEmpty()) {
-            answerText = null;
-          } else {
-            answerText = Emoji.instance().replaceEmoji(answer.text);
-          }
-
-          final boolean showAlert = answer.showAlert;
-          final String url = answer.url;
-
-          context.context.tdlib().ui().post(() -> {
-            if (currentContextId == contextId) {
-              makeInactive();
-            }
-
-            if (parent.isDestroyed()) {
-              return;
-            }
-
-            ViewController<?> c = parent.context().navigation().getCurrentStackItem();
-            boolean isMessagesController = c instanceof MessagesController;
-
-            if (c == null || c.getChatId() != parent.getChatId()) {
-              return;
-            }
-
-            if (!StringUtils.isEmpty(url)) {
-              if (isGame && isMessagesController) {
-                TdApi.Message msg = parent.getMessage();
-                ((MessagesController) c).openGame(msg.viaBotUserId != 0 ? msg.viaBotUserId : Td.getSenderUserId(msg), ((TdApi.MessageGame) msg.content).game, url, msg);
-              } else {
-                c.openLinkAlert(url, openParameters(currentContextId, view));
-              }
-            }
-            if (answerText != null) {
-              if (showAlert || !isMessagesController) {
-                c.openOkAlert(context.context.tdlib().messageUsername(parent.getMessage()), answerText);
-              } else {
-                ((MessagesController) c).showCallbackToast(answerText);
-              }
-            }
-          });
-        }
-      };
+      performInlineButtonAction(context.context.controller(), context.context.tdlib(), view, targetMessage, type, needVerify, actionDelegate);
     }
 
     // Sparse drawable function

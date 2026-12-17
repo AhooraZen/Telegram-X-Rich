@@ -13,9 +13,11 @@
 package org.thunderdog.challegram.data;
 
 import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.Rect;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewParent;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -47,34 +49,58 @@ public class PageBlockTable extends PageBlock implements Destroyable {
   private static final int MARGIN_HORIZONTAL = 12;
   private static final int PADDING_HORIZONTAL = 8;
   private static final int PADDING_VERTICAL = 8;
+  private static final int BUBBLE_PADDING_VERTICAL = 10;
 
   private final Cell[] cellsList;
   private final int totalColumnsCount;
   private final int totalRowsCount;
 
+  private float scrollX;
+  private int viewportWidth;
+  private float touchDownX, touchDownY, lastTouchX;
+  private boolean isDraggingHorizontally;
+  private boolean touchInterceptDisallowed;
+  private Paint bubbleBorderPaint;
+
   public PageBlockTable (ViewController<?> context, TdApi.PageBlockTable block, int quoteLevel, @Nullable TdlibUi.UrlOpenParameters openParameters) {
+    this(context, block, quoteLevel, false, false, openParameters);
+  }
+
+  public PageBlockTable (ViewController<?> context, TdApi.PageBlockTable block, int quoteLevel, boolean isRichMessage, boolean isOutgoingBubble, @Nullable TdlibUi.UrlOpenParameters openParameters) {
     super(context, block, quoteLevel);
+    setRichMessage(isRichMessage, isOutgoingBubble);
 
     final LongSparseIntArray keys = new LongSparseIntArray(50);
     final ArrayList<Cell> cellsList = new ArrayList<>();
 
     int currentIndexY = 0;
-    for (TdApi.PageBlockTableCell[] rowCells : block.cells) {
-      int currentIndexX = 0;
-      for (TdApi.PageBlockTableCell cell : rowCells) {
-        while (keys.get(currentIndexX, 0) > 0) {
-          currentIndexX += 1;
+    if (block != null && block.cells != null) {
+      for (TdApi.PageBlockTableCell[] rowCells : block.cells) {
+        if (rowCells == null) {
+          continue;
         }
-        cellsList.add(new Cell(this, cell, currentIndexX, currentIndexY, FormattedText.parseRichText(context, cell.text, openParameters)));
-        for (int x = 0; x < cell.colspan; x++) {
-          long key = currentIndexX + x;
-          keys.put(key, Math.max(cell.rowspan, keys.get(key, 0)));
+        int currentIndexX = 0;
+        for (TdApi.PageBlockTableCell cell : rowCells) {
+          if (cell == null) {
+            continue;
+          }
+          while (keys.get(currentIndexX, 0) > 0) {
+            currentIndexX += 1;
+          }
+          int colspan = Math.max(1, cell.colspan);
+          int rowspan = Math.max(1, cell.rowspan);
+          FormattedText parsedText = cell.text != null ? FormattedText.parseRichText(context, cell.text, openParameters) : null;
+          cellsList.add(new Cell(this, cell, currentIndexX, currentIndexY, parsedText));
+          for (int x = 0; x < colspan; x++) {
+            long key = currentIndexX + x;
+            keys.put(key, Math.max(rowspan, keys.get(key, 0)));
+          }
+          currentIndexX += colspan;
         }
-        currentIndexX += cell.colspan;
-      }
-      currentIndexY += 1;
-      for (int a = 0; a < keys.size(); a++) {
-        keys.setValueAt(a, Math.max(keys.valueAt(a) - 1, 0));
+        currentIndexY += 1;
+        for (int a = 0; a < keys.size(); a++) {
+          keys.setValueAt(a, Math.max(keys.valueAt(a) - 1, 0));
+        }
       }
     }
 
@@ -113,10 +139,11 @@ public class PageBlockTable extends PageBlock implements Destroyable {
 
   @Override
   protected int computeHeight (View view, final int maxContentWidth) {
-    final int horizontalMargin = Screen.dp(MARGIN_HORIZONTAL);
+    final int horizontalMargin = isRichMessage ? 0 : Screen.dp(MARGIN_HORIZONTAL);
     final int topMargin = getContentTop();
     final int bottomMargin = Screen.dp(MARGIN_BOTTOM);
-    final int defaultWidth = (maxContentWidth - horizontalMargin * 2);
+    final int defaultWidth = Math.max(1, maxContentWidth - horizontalMargin * 2);
+    this.viewportWidth = defaultWidth;
 
     for (Cell cell : cellsList) {
       cell.prepareToBuild(defaultWidth);
@@ -162,6 +189,12 @@ public class PageBlockTable extends PageBlock implements Destroyable {
     }
 
     customTableWidth = Math.round(tableCordsX[tableCordsX.length - 1]);
+    final int maxScrollX = Math.max(0, customTableWidth - viewportWidth);
+    if (scrollX > maxScrollX) {
+      scrollX = maxScrollX;
+    } else if (scrollX < 0f) {
+      scrollX = 0f;
+    }
 
     for (Cell cell : cellsList) {
       cell.bounds.set(
@@ -182,16 +215,104 @@ public class PageBlockTable extends PageBlock implements Destroyable {
 
   @Override
   public int getCustomWidth () {
-    return customTableWidth + Screen.dp(MARGIN_HORIZONTAL) * 2;
+    return customTableWidth + (isRichMessage ? 0 : Screen.dp(MARGIN_HORIZONTAL) * 2);
+  }
+
+  @Override
+  public boolean isHorizontalDragActive () {
+    return isDraggingHorizontally;
+  }
+
+  public float getScrollX () {
+    return scrollX;
+  }
+
+  private void setDisallowParentIntercept (@Nullable View view, boolean disallow) {
+    if (touchInterceptDisallowed == disallow || view == null) {
+      return;
+    }
+    ViewParent parent = view.getParent();
+    if (parent != null) {
+      parent.requestDisallowInterceptTouchEvent(disallow);
+      touchInterceptDisallowed = disallow;
+    }
   }
 
   @Override
   public boolean handleTouchEvent (View view, MotionEvent e) {
-    for (Cell cell : cellsList) {
-      if (cell.text != null && cell.text.onTouchEvent(view, e, context instanceof Text.ClickCallback ? (Text.ClickCallback) context : null))
-        return true;
+    final Text.ClickCallback callback = getClickCallback();
+    if (isRichMessage && customTableWidth > viewportWidth) {
+      switch (e.getActionMasked()) {
+        case MotionEvent.ACTION_DOWN: {
+          touchDownX = e.getX();
+          touchDownY = e.getY();
+          lastTouchX = e.getX();
+          isDraggingHorizontally = false;
+          if (e.getY() >= getContentTop() && e.getY() <= getContentTop() + tableHeight) {
+            // Let cell click/long-press start, and claim horizontal drag on MOVE
+            break;
+          }
+          break;
+        }
+        case MotionEvent.ACTION_MOVE: {
+          if (!isDraggingHorizontally) {
+            float dx = e.getX() - touchDownX;
+            float dy = e.getY() - touchDownY;
+            if (Math.abs(dx) > Screen.getTouchSlop() && Math.abs(dx) > Math.abs(dy)
+                && e.getY() >= getContentTop() && e.getY() <= getContentTop() + tableHeight) {
+              isDraggingHorizontally = true;
+              setDisallowParentIntercept(view, true);
+              for (Cell cell : cellsList) {
+                if (cell.text != null) {
+                  cell.text.cancelTouch();
+                }
+              }
+              lastTouchX = e.getX();
+              return true;
+            }
+          } else {
+            float delta = lastTouchX - e.getX();
+            lastTouchX = e.getX();
+            float maxScrollX = Math.max(0, customTableWidth - viewportWidth);
+            float newScrollX = Math.max(0f, Math.min(maxScrollX, scrollX + delta));
+            if (newScrollX != scrollX) {
+              scrollX = newScrollX;
+              if (view != null) {
+                view.invalidate();
+              }
+            }
+            return true;
+          }
+          break;
+        }
+        case MotionEvent.ACTION_UP:
+        case MotionEvent.ACTION_CANCEL: {
+          setDisallowParentIntercept(view, false);
+          if (isDraggingHorizontally) {
+            isDraggingHorizontally = false;
+            return true;
+          }
+          break;
+        }
+      }
     }
-    return false;
+    boolean handled = false;
+    if (scrollX != 0f) {
+      e.offsetLocation(scrollX, 0f);
+    }
+    try {
+      for (Cell cell : cellsList) {
+        if (cell.text != null && cell.text.onTouchEvent(view, e, callback)) {
+          handled = true;
+          break;
+        }
+      }
+    } finally {
+      if (scrollX != 0f) {
+        e.offsetLocation(-scrollX, 0f);
+      }
+    }
+    return handled;
   }
 
   @Override
@@ -206,13 +327,45 @@ public class PageBlockTable extends PageBlock implements Destroyable {
 
   @Override
   protected <T extends View & DrawableProvider> void drawInternal (T view, Canvas c, Receiver preview, Receiver receiver, @Nullable ComplexReceiver iconReceiver) {
+    drawBubbleInternal(view, getDrawWidth(view), c, preview, receiver, iconReceiver);
+  }
+
+  @Override
+  protected void drawBubbleInternal (@Nullable View view, int contentWidth, Canvas c, @Nullable Receiver preview, @Nullable Receiver receiver, @Nullable ComplexReceiver iconReceiver) {
     final TdApi.PageBlockTable table = (TdApi.PageBlockTable) this.block;
+    final int horizontalMargin = isRichMessage ? 0 : Screen.dp(MARGIN_HORIZONTAL);
+    final int verticalPadding = Screen.dp(isRichMessage ? BUBBLE_PADDING_VERTICAL : PADDING_VERTICAL);
+    final int outerSave = Views.save(c);
+    if (isRichMessage) {
+      c.clipRect(horizontalMargin, getContentTop(), horizontalMargin + viewportWidth, getContentTop() + tableHeight);
+      if (scrollX != 0f) {
+        c.translate(-scrollX, 0f);
+      }
+    }
     for (Cell cell : cellsList) {
       if (cell.cell.isHeader || (table.isStriped && cell.cellPositionStartY() % 2 == 0)) {
-        c.drawRect(cell.bounds, Paints.fillingPaint(Theme.backgroundColor()));
+        final int fillColor;
+        if (isRichMessage) {
+          fillColor = cell.cell.isHeader
+            ? Theme.bubbleTableBackgroundColor(isOutgoingBubble)
+            : 0x0a000000;
+        } else {
+          fillColor = Theme.backgroundColor();
+        }
+        c.drawRect(cell.bounds, Paints.fillingPaint(fillColor));
       }
       if (table.isBordered) {
-        c.drawRect(cell.bounds, Paints.strokeSeparatorPaint(Theme.separatorColor()));
+        if (isRichMessage) {
+          if (bubbleBorderPaint == null) {
+            bubbleBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            bubbleBorderPaint.setStyle(Paint.Style.STROKE);
+            bubbleBorderPaint.setStrokeWidth(Screen.dpf2(0.66f));
+          }
+          bubbleBorderPaint.setColor(Theme.bubbleTableBorderColor(isOutgoingBubble));
+          c.drawRect(cell.bounds, bubbleBorderPaint);
+        } else {
+          c.drawRect(cell.bounds, Paints.strokeSeparatorPaint(Theme.separatorColor()));
+        }
       }
       if (cell.text != null) {
         int restoreCount = Views.save(c);
@@ -220,21 +373,43 @@ public class PageBlockTable extends PageBlock implements Destroyable {
         int y;
         switch (cell.cell.valign.getConstructor()) {
           case TdApi.PageBlockVerticalAlignmentTop.CONSTRUCTOR:
-            y = cell.bounds.top + Screen.dp(PADDING_VERTICAL);
+            y = cell.bounds.top + verticalPadding;
             break;
           case TdApi.PageBlockVerticalAlignmentMiddle.CONSTRUCTOR:
             y = cell.bounds.centerY() - (cell.text.getHeight() - cell.text.getLineSpacing()) / 2;
             break;
           case TdApi.PageBlockVerticalAlignmentBottom.CONSTRUCTOR:
-            y = cell.bounds.bottom - Screen.dp(PADDING_VERTICAL) - cell.text.getHeight();
+            y = cell.bounds.bottom - verticalPadding - cell.text.getHeight();
             break;
           default:
             throw new UnsupportedOperationException(cell.toString());
         }
-        cell.text.draw(c, cell.bounds.left + Screen.dp(PADDING_HORIZONTAL), cell.bounds.right - Screen.dp(PADDING_VERTICAL), 0, y, null, 1f, iconReceiver);
+        cell.text.draw(c, cell.bounds.left + Screen.dp(PADDING_HORIZONTAL), cell.bounds.right - Screen.dp(PADDING_HORIZONTAL), 0, y, null, 1f, iconReceiver);
         Views.restore(c, restoreCount);
       }
     }
+    Views.restore(c, outerSave);
+  }
+
+  @Override
+  @Nullable
+  public String getTextToCopy () {
+    if (cellsList.length == 0) {
+      return null;
+    }
+    StringBuilder sb = new StringBuilder();
+    int lastY = -1;
+    for (Cell cell : cellsList) {
+      if (cell.text == null) {
+        continue;
+      }
+      if (lastY != -1) {
+        sb.append(cell.cellPositionStartY() != lastY ? '\n' : '\t');
+      }
+      lastY = cell.cellPositionStartY();
+      sb.append(cell.text.getText());
+    }
+    return sb.length() > 0 ? sb.toString() : null;
   }
 
   @Override
@@ -338,11 +513,15 @@ public class PageBlockTable extends PageBlock implements Destroyable {
       return ((metricType == METRIC_TYPE_MIN ? minimalPossibleWidth : maximalPossibleWidth) + Screen.dp(PADDING_HORIZONTAL) * 2);
     }
 
+    private int getVerticalPadding () {
+      return Screen.dp(parent.isRichMessage ? BUBBLE_PADDING_VERTICAL : PADDING_VERTICAL);
+    }
+
     public int height (int metricType) {
       if (metricType == METRIC_TYPE_CURRENT) {
         return height();
       }
-      return (metricType == METRIC_TYPE_MIN ? heightForMinimalPossibleWidth : heightForMaximalPossibleWidth) + Screen.dp(PADDING_VERTICAL) * 2;
+      return (metricType == METRIC_TYPE_MIN ? heightForMinimalPossibleWidth : heightForMaximalPossibleWidth) + getVerticalPadding() * 2;
     }
 
     public int cellPositionStartX () {
@@ -366,7 +545,7 @@ public class PageBlockTable extends PageBlock implements Destroyable {
     }
 
     public int height () {
-      return text != null ? text.getHeight() + Screen.dp(PADDING_VERTICAL) * 2 : 0;
+      return text != null ? text.getHeight() + getVerticalPadding() * 2 : 0;
     }
 
     public void prepareToBuild (int maxCellWidth) {
@@ -377,13 +556,16 @@ public class PageBlockTable extends PageBlock implements Destroyable {
 
         final int maxTextWidth = maxCellWidth - Screen.dp(PADDING_HORIZONTAL) * 2;
 
-        Text.Builder b = new Text.Builder(formattedText.text, maxTextWidth, PageBlockRichText.getParagraphProvider(), TextColorSets.InstantView.NORMAL)
+        Text.Builder b = new Text.Builder(formattedText.text, maxTextWidth, PageBlockRichText.getParagraphProvider(),
+          parent.isRichMessage ? (parent.isOutgoingBubble ? TextColorSets.BubbleOut.NORMAL : TextColorSets.BubbleIn.NORMAL) : TextColorSets.InstantView.NORMAL)
           .entities(formattedText.entities, (text, specificMedia) -> {
             for (View view : parent.currentViews) {
               if (view instanceof PageBlockView) {
                 if (!text.invalidateMediaContent(((PageBlockView) view).getIconReceiver(), specificMedia)) {
                   ((PageBlockView) view).invalidateIconsContent(parent);
                 }
+              } else {
+                view.invalidate();
               }
             }
           })

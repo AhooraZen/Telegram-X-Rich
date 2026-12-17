@@ -3173,10 +3173,26 @@ public class Text implements Runnable, Emoji.CountLimiter, CounterTextPart, List
       alpha *= spoiler.getContentAlpha();
     }
     if (alpha > 0f) {
+      final boolean scalePillButton = isPressed(partIndex) && part.getEntity() instanceof TextEntityCustom && ((TextEntityCustom) part.getEntity()).isPillButton();
+      final int saveCount;
+      if (scalePillButton) {
+        final float pillLeft = part.makeX(startX, endX, endXBottomPadding);
+        final float pillRight = (count > 1 ? lastPart.makeX(startX, endX, endXBottomPadding) + lastPart.getWidth() : pillLeft + part.getWidth());
+        final float pillCenterX = (pillLeft + pillRight) / 2f;
+        final float pillCenterY = y + part.getY() + getPartHeight(part) / 2f;
+        saveCount = Views.save(c);
+        c.scale(0.91f, 0.91f, pillCenterX, pillCenterY);
+      } else {
+        saveCount = -1;
+      }
       if (count > 1) {
-        part.drawMerged(partIndex, c, lastPart.getEnd(), startX - mergeOffset, endX - mergeOffset, endXBottomPadding, y, alpha, defaultTheme);
+        final int lastPartX = lastPart.makeX(startX, endX, endXBottomPadding);
+        part.drawMerged(partIndex, c, lastPart.getEnd(), startX - mergeOffset, endX - mergeOffset, endXBottomPadding, y, alpha, defaultTheme, lastPartX, lastPart.getWidth());
       } else {
         part.draw(partIndex, c, startX, endX, endXBottomPadding, y, alpha, defaultTheme, receiver);
+      }
+      if (saveCount != -1) {
+        Views.restore(c, saveCount);
       }
     }
     return count;
@@ -3187,18 +3203,27 @@ public class Text implements Runnable, Emoji.CountLimiter, CounterTextPart, List
     return block != null && (block.isScrollable() || block.isCollapsed()) ? block : null;
   }
 
-  private static void drawBackgrounds (
+  private void drawBackgrounds (
     Canvas c,
     @Nullable LongSparseArray<Background> backgrounds,
     int startY,
-    float alpha
+    float alpha,
+    @Nullable PressHighlight pressHighlight,
+    @Nullable TextColorSet defaultTheme
   ) {
     if (backgrounds == null) {
       return;
     }
+    TextEntity pressedEntity = pressHighlight != null && !pressHighlight.isSpoilerReveal() && pressHighlight.causePartIndex >= 0 && pressHighlight.causePartIndex < parts.size()
+      ? parts.get(pressHighlight.causePartIndex).getEntity() : null;
+    boolean skipPressedPill = pressedEntity instanceof TextEntityCustom && ((TextEntityCustom) pressedEntity).isPillButton();
+    TextColorSet pressedTheme = skipPressedPill ? pressedEntity.getSpecialColorSet(defaultTheme != null ? defaultTheme : this.defaultTextColorSet) : null;
     boolean saved = false;
     for (int i = 0; i < backgrounds.size(); i++) {
       Background background = backgrounds.valueAt(i);
+      if (pressedTheme != null && background.theme == pressedTheme) {
+        continue;
+      }
       int outlineColor = ColorUtils.alphaColor(alpha, background.theme.outlineColor(false));
       int backgroundColor = ColorUtils.alphaColor(alpha, background.theme.backgroundColor(false));
       if (Color.alpha(outlineColor) > 0 || Color.alpha(backgroundColor) > 0) {
@@ -3216,9 +3241,12 @@ public class Text implements Runnable, Emoji.CountLimiter, CounterTextPart, List
   }
 
   private void addHighlightPath (Path path, TextPart part, int startX, int endX, int endXBottomPadding, boolean center, boolean isPressed) {
-    final int bound = getBackgroundPadding(defaultTextColorSet, part.getEntity(), isPressed, true);
-    final int radius = Screen.dp(3f);
-    final TextPaint paint = getTextPaint(part.getEntity());
+    final TextEntity entity = part.getEntity();
+    final boolean isPillButton = entity instanceof TextEntityCustom && ((TextEntityCustom) entity).isPillButton();
+    final int bound = isPillButton ? Screen.dp(7f) : getBackgroundPadding(defaultTextColorSet, entity, isPressed, true);
+    final int rightBound = isPillButton && part.hasTrailingPillButtonIcon() ? Screen.dp(17f) : bound;
+    final int vBound = isPillButton ? Screen.dp(1f) : bound;
+    final TextPaint paint = getTextPaint(entity);
     final Paint.FontMetricsInt fm = getFontMetrics(paint.getTextSize());
 
     int x;
@@ -3234,10 +3262,11 @@ public class Text implements Runnable, Emoji.CountLimiter, CounterTextPart, List
 
     RectF highlightRect = Paints.getRectF();
     highlightRect.left = x - bound;
-    highlightRect.top = y - bound;
-    highlightRect.right = highlightRect.left + width + bound + bound;
-    highlightRect.bottom = y + (part.getHeight() == -1 ? fm.descent - fm.ascent : part.getHeight()) + bound;
+    highlightRect.top = y - vBound;
+    highlightRect.right = x + width + rightBound;
+    highlightRect.bottom = y + (part.getHeight() == -1 ? fm.descent - fm.ascent : part.getHeight()) + vBound;
     highlightRect.offset(0, paint.baselineShift + getPartVerticalOffset(part));
+    final float radius = isPillButton ? highlightRect.height() / 2f : Screen.dp(3f);
     path.addRoundRect(highlightRect, radius, radius, Path.Direction.CW);
   }
 
@@ -3258,30 +3287,30 @@ public class Text implements Runnable, Emoji.CountLimiter, CounterTextPart, List
     if (!hasBackground && !hasOutline)
       return;
 
+    final boolean isPillButton = textEntity instanceof TextEntityCustom && ((TextEntityCustom) textEntity).isPillButton();
     Path pressHighlight = this.pressHighlights != null ? this.pressHighlights.get(index) : null;
-    if (pressHighlight != null) {
-      c.save();
-      c.translate(0, startY);
-      drawBackground(c, pressHighlight, backgroundColor, outlineColor);
-      c.restore();
-      return;
-    }
+    if (pressHighlight == null) {
+      pressHighlight = new Path();
+      if (this.pressHighlights == null)
+        this.pressHighlights = new SparseArrayCompat<>();
+      this.pressHighlights.put(index, pressHighlight);
 
-    pressHighlight = new Path();
-    if (this.pressHighlights == null)
-      this.pressHighlights = new SparseArrayCompat<>();
-    this.pressHighlights.put(index, pressHighlight);
-
-    for (int i = index; i < partsCount; i++) {
-      TextPart part = parts.get(i);
-      if (!part.isSamePressHighlight(textEntity)) {
-        break;
+      for (int i = index; i < partsCount; i++) {
+        TextPart part = parts.get(i);
+        if (!part.isSamePressHighlight(textEntity)) {
+          break;
+        }
+        addHighlightPath(pressHighlight, part, startX, endX, endXBottomPadding, center, true);
       }
-      addHighlightPath(pressHighlight, part, startX, endX, endXBottomPadding, center, true);
     }
 
     c.save();
     c.translate(0, startY);
+    if (isPillButton) {
+      RectF bounds = Paints.getRectF();
+      pressHighlight.computeBounds(bounds, true);
+      c.scale(0.91f, 0.91f, bounds.centerX(), bounds.centerY());
+    }
     drawBackground(c, pressHighlight, backgroundColor, outlineColor);
     c.restore();
   }
@@ -3425,7 +3454,7 @@ public class Text implements Runnable, Emoji.CountLimiter, CounterTextPart, List
           addHighlightPath(background.path, part, startX, endX, endXBottomPadding, center, false);
         }
       }
-      drawBackgrounds(c, backgrounds, startY, alpha);
+      drawBackgrounds(c, backgrounds, startY, alpha, pressHighlight, defaultTheme);
     }
     // A collapsed quote draws the highlight of a press with its lines, which fade out
     if (pressHighlight == null || findCollapsedQuote(pressHighlight.startPartIndex) == null) {
@@ -4789,9 +4818,13 @@ public class Text implements Runnable, Emoji.CountLimiter, CounterTextPart, List
     TextColorSet theme = pickTheme(defaultTheme, entity);
     boolean isClickable = isClickable(entity);
     boolean isQuote = entity != null && entity.isQuote();
-    return isClickable ?
+    int color = isClickable ?
       theme.clickableTextColor(isPressed) :
       (isQuote ? theme.colorTheme().getColor(theme.quoteTextColorId()) : theme.defaultTextColor());
+    if (!(theme instanceof TextColorSets.RichButton) && entity instanceof TextEntityCustom && ((TextEntityCustom) entity).isDisabledButton()) {
+      color = ColorUtils.alphaColor(0.5f, color);
+    }
+    return color;
   }
 
   public long getMediaTextComplexColor () {

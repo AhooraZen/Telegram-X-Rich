@@ -500,6 +500,7 @@
   <string name="CopiedLink">Link has been copied to the clipboard</string>
   <string name="CopiedLinkPrivate">Link has been copied to the clipboard. It works only for members of this chat.</string>
   <string name="CopiedText">Text has been copied to the clipboard</string>
+  <string name="ShowMore">Show More</string>
   <string name="CopiedCode">Code copied</string>
   <string name="CopiedDisplayName">Display name has been copied to the clipboard</string>
   <string name="CopiedColor">Color and its name have been copied to the clipboard</string>

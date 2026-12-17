@@ -2830,6 +2830,62 @@ public class TD {
         getText(((TdApi.RichTextItalic) richText).text, b);
         break;
       }
+      case TdApi.RichTextSubscript.CONSTRUCTOR: {
+        getText(((TdApi.RichTextSubscript) richText).text, b);
+        break;
+      }
+      case TdApi.RichTextSuperscript.CONSTRUCTOR: {
+        getText(((TdApi.RichTextSuperscript) richText).text, b);
+        break;
+      }
+      case TdApi.RichTextMarked.CONSTRUCTOR: {
+        getText(((TdApi.RichTextMarked) richText).text, b);
+        break;
+      }
+      case TdApi.RichTextSpoiler.CONSTRUCTOR: {
+        getText(((TdApi.RichTextSpoiler) richText).text, b);
+        break;
+      }
+      case TdApi.RichTextPhoneNumber.CONSTRUCTOR: {
+        getText(((TdApi.RichTextPhoneNumber) richText).text, b);
+        break;
+      }
+      case TdApi.RichTextBankCardNumber.CONSTRUCTOR: {
+        getText(((TdApi.RichTextBankCardNumber) richText).text, b);
+        break;
+      }
+      case TdApi.RichTextAnchorLink.CONSTRUCTOR: {
+        getText(((TdApi.RichTextAnchorLink) richText).text, b);
+        break;
+      }
+      case TdApi.RichTextReferenceLink.CONSTRUCTOR: {
+        getText(((TdApi.RichTextReferenceLink) richText).text, b);
+        break;
+      }
+      case TdApi.RichTextButton.CONSTRUCTOR: {
+        TdApi.InlineButton button = ((TdApi.RichTextButton) richText).button;
+        if (button != null) {
+          getText(button.text, b);
+        }
+        break;
+      }
+      case TdApi.RichTextCustomEmoji.CONSTRUCTOR: {
+        String alt = ((TdApi.RichTextCustomEmoji) richText).alternativeText;
+        if (alt != null) {
+          b.append(alt);
+        }
+        break;
+      }
+      case TdApi.RichTextMathematicalExpression.CONSTRUCTOR: {
+        String expression = ((TdApi.RichTextMathematicalExpression) richText).expression;
+        if (expression != null) {
+          b.append(expression);
+        }
+        break;
+      }
+      case TdApi.RichTextIcon.CONSTRUCTOR: {
+        break;
+      }
       case TdApi.RichTextPlain.CONSTRUCTOR: {
         b.append(((TdApi.RichTextPlain) richText).text);
         break;
@@ -2839,6 +2895,221 @@ public class TD {
         for (TdApi.RichText text : richTexts.texts) {
           getText(text, b);
         }
+        break;
+      }
+    }
+  }
+
+  public static @NonNull String getRichMessageText (@Nullable TdApi.RichMessage richMessage) {
+    if (richMessage == null || richMessage.blocks == null || richMessage.blocks.length == 0) {
+      return "";
+    }
+    StringBuilder sb = new StringBuilder();
+    appendPageBlocksText(richMessage.blocks, sb);
+    return sb.toString();
+  }
+
+  private static void appendPageBlocksText (@Nullable TdApi.PageBlock[] blocks, StringBuilder sb) {
+    if (blocks == null) {
+      return;
+    }
+    for (TdApi.PageBlock block : blocks) {
+      appendPageBlockText(block, sb);
+    }
+  }
+
+  private static void appendRichTextSegment (@Nullable TdApi.RichText richText, StringBuilder sb) {
+    if (richText == null) {
+      return;
+    }
+    String text = getText(richText);
+    if (!StringUtils.isEmpty(text)) {
+      if (sb.length() > 0) {
+        sb.append('\n');
+      }
+      sb.append(text);
+    }
+  }
+
+  private static void appendPageBlockCaption (@Nullable TdApi.PageBlockCaption caption, StringBuilder sb) {
+    if (caption != null) {
+      appendRichTextSegment(caption.text, sb);
+      appendRichTextSegment(caption.credit, sb);
+    }
+  }
+
+  private static void appendPageBlockText (@Nullable TdApi.PageBlock block, StringBuilder sb) {
+    if (block == null) {
+      return;
+    }
+    switch (block.getConstructor()) {
+      case TdApi.PageBlockCover.CONSTRUCTOR:
+        appendPageBlockText(((TdApi.PageBlockCover) block).cover, sb);
+        break;
+      case TdApi.PageBlockTitle.CONSTRUCTOR:
+        appendRichTextSegment(((TdApi.PageBlockTitle) block).title, sb);
+        break;
+      case TdApi.PageBlockSubtitle.CONSTRUCTOR:
+        appendRichTextSegment(((TdApi.PageBlockSubtitle) block).subtitle, sb);
+        break;
+      case TdApi.PageBlockAuthorDate.CONSTRUCTOR:
+        appendRichTextSegment(((TdApi.PageBlockAuthorDate) block).author, sb);
+        break;
+      case TdApi.PageBlockKicker.CONSTRUCTOR:
+        appendRichTextSegment(((TdApi.PageBlockKicker) block).kicker, sb);
+        break;
+      case TdApi.PageBlockHeader.CONSTRUCTOR:
+        appendRichTextSegment(((TdApi.PageBlockHeader) block).header, sb);
+        break;
+      case TdApi.PageBlockSubheader.CONSTRUCTOR:
+        appendRichTextSegment(((TdApi.PageBlockSubheader) block).subheader, sb);
+        break;
+      case TdApi.PageBlockSectionHeading.CONSTRUCTOR:
+        appendRichTextSegment(((TdApi.PageBlockSectionHeading) block).text, sb);
+        break;
+      case TdApi.PageBlockParagraph.CONSTRUCTOR:
+        appendRichTextSegment(((TdApi.PageBlockParagraph) block).text, sb);
+        break;
+      case TdApi.PageBlockThinking.CONSTRUCTOR:
+        appendRichTextSegment(((TdApi.PageBlockThinking) block).text, sb);
+        break;
+      case TdApi.PageBlockPreformatted.CONSTRUCTOR:
+        appendRichTextSegment(((TdApi.PageBlockPreformatted) block).text, sb);
+        break;
+      case TdApi.PageBlockMathematicalExpression.CONSTRUCTOR: {
+        String expression = ((TdApi.PageBlockMathematicalExpression) block).expression;
+        if (!StringUtils.isEmpty(expression)) {
+          if (sb.length() > 0) {
+            sb.append('\n');
+          }
+          sb.append(expression);
+        }
+        break;
+      }
+      case TdApi.PageBlockFooter.CONSTRUCTOR:
+        appendRichTextSegment(((TdApi.PageBlockFooter) block).footer, sb);
+        break;
+      case TdApi.PageBlockBlockQuote.CONSTRUCTOR: {
+        TdApi.PageBlockBlockQuote quote = (TdApi.PageBlockBlockQuote) block;
+        appendPageBlocksText(quote.blocks, sb);
+        appendRichTextSegment(quote.credit, sb);
+        break;
+      }
+      case TdApi.PageBlockExpandableBlockQuote.CONSTRUCTOR: {
+        TdApi.PageBlockExpandableBlockQuote quote = (TdApi.PageBlockExpandableBlockQuote) block;
+        appendPageBlocksText(quote.blocks, sb);
+        appendRichTextSegment(quote.credit, sb);
+        break;
+      }
+      case TdApi.PageBlockPullQuote.CONSTRUCTOR: {
+        TdApi.PageBlockPullQuote quote = (TdApi.PageBlockPullQuote) block;
+        appendRichTextSegment(quote.text, sb);
+        appendRichTextSegment(quote.credit, sb);
+        break;
+      }
+      case TdApi.PageBlockList.CONSTRUCTOR: {
+        TdApi.PageBlockList list = (TdApi.PageBlockList) block;
+        if (list.items != null) {
+          for (TdApi.PageBlockListItem item : list.items) {
+            if (item != null) {
+              appendPageBlocksText(item.blocks, sb);
+            }
+          }
+        }
+        break;
+      }
+      case TdApi.PageBlockTable.CONSTRUCTOR: {
+        TdApi.PageBlockTable table = (TdApi.PageBlockTable) block;
+        appendRichTextSegment(table.caption, sb);
+        if (table.cells != null) {
+          for (TdApi.PageBlockTableCell[] row : table.cells) {
+            if (row == null) continue;
+            StringBuilder rowSb = new StringBuilder();
+            for (TdApi.PageBlockTableCell cell : row) {
+              if (cell != null && cell.text != null) {
+                String cellText = getText(cell.text);
+                if (!StringUtils.isEmpty(cellText)) {
+                  if (rowSb.length() > 0) rowSb.append('\t');
+                  rowSb.append(cellText);
+                }
+              }
+            }
+            if (rowSb.length() > 0) {
+              if (sb.length() > 0) sb.append('\n');
+              sb.append(rowSb);
+            }
+          }
+        }
+        break;
+      }
+      case TdApi.PageBlockDetails.CONSTRUCTOR: {
+        TdApi.PageBlockDetails details = (TdApi.PageBlockDetails) block;
+        appendRichTextSegment(details.header, sb);
+        if (details.isOpen) {
+          appendPageBlocksText(details.blocks, sb);
+        }
+        break;
+      }
+      case TdApi.PageBlockButtonRow.CONSTRUCTOR: {
+        TdApi.PageBlockButtonRow row = (TdApi.PageBlockButtonRow) block;
+        if (row.buttons != null && row.buttons.length > 0) {
+          StringBuilder rowSb = new StringBuilder();
+          for (TdApi.InlineButton button : row.buttons) {
+            if (button != null && button.text != null) {
+              String btnText = getText(button.text);
+              if (!StringUtils.isEmpty(btnText)) {
+                if (rowSb.length() > 0) rowSb.append(" | ");
+                rowSb.append(btnText);
+              }
+            }
+          }
+          if (rowSb.length() > 0) {
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(rowSb);
+          }
+        }
+        break;
+      }
+      case TdApi.PageBlockDocument.CONSTRUCTOR: {
+        TdApi.PageBlockDocument doc = (TdApi.PageBlockDocument) block;
+        if (doc.document != null && !StringUtils.isEmpty(doc.document.fileName)) {
+          if (sb.length() > 0) sb.append('\n');
+          sb.append(doc.document.fileName);
+        }
+        appendPageBlockCaption(doc.caption, sb);
+        break;
+      }
+      case TdApi.PageBlockPhoto.CONSTRUCTOR:
+        appendPageBlockCaption(((TdApi.PageBlockPhoto) block).caption, sb);
+        break;
+      case TdApi.PageBlockVideo.CONSTRUCTOR:
+        appendPageBlockCaption(((TdApi.PageBlockVideo) block).caption, sb);
+        break;
+      case TdApi.PageBlockAnimation.CONSTRUCTOR:
+        appendPageBlockCaption(((TdApi.PageBlockAnimation) block).caption, sb);
+        break;
+      case TdApi.PageBlockAudio.CONSTRUCTOR:
+        appendPageBlockCaption(((TdApi.PageBlockAudio) block).caption, sb);
+        break;
+      case TdApi.PageBlockVoiceNote.CONSTRUCTOR:
+        appendPageBlockCaption(((TdApi.PageBlockVoiceNote) block).caption, sb);
+        break;
+      case TdApi.PageBlockMap.CONSTRUCTOR:
+        appendPageBlockCaption(((TdApi.PageBlockMap) block).caption, sb);
+        break;
+      case TdApi.PageBlockCollage.CONSTRUCTOR:
+        appendPageBlockCaption(((TdApi.PageBlockCollage) block).caption, sb);
+        break;
+      case TdApi.PageBlockSlideshow.CONSTRUCTOR:
+        appendPageBlockCaption(((TdApi.PageBlockSlideshow) block).caption, sb);
+        break;
+      case TdApi.PageBlockEmbedded.CONSTRUCTOR:
+        appendPageBlockCaption(((TdApi.PageBlockEmbedded) block).caption, sb);
+        break;
+      case TdApi.PageBlockEmbeddedPost.CONSTRUCTOR: {
+        TdApi.PageBlockEmbeddedPost post = (TdApi.PageBlockEmbeddedPost) block;
+        appendPageBlocksText(post.blocks, sb);
+        appendPageBlockCaption(post.caption, sb);
         break;
       }
     }
@@ -3919,8 +4190,7 @@ public class TD {
       case TdApi.MessageAudio.CONSTRUCTOR:
         return true;
       case TdApi.MessageRichMessage.CONSTRUCTOR:
-        // TODO rich message
-        break;
+        return false;
       default:
         Td.assertMessageContent_e4738066();
         break;
@@ -4001,6 +4271,10 @@ public class TD {
   }
 
   public static boolean canCopyText (TdApi.Message msg) {
+    if (msg != null && msg.content != null && msg.content.getConstructor() == TdApi.MessageRichMessage.CONSTRUCTOR) {
+      TdApi.MessageRichMessage richMessage = (TdApi.MessageRichMessage) msg.content;
+      return richMessage.message != null && !StringUtils.isEmpty(getRichMessageText(richMessage.message).trim());
+    }
     TdApi.FormattedText text = msg != null ? Td.textOrCaption(msg.content) : null;
     return !Td.isEmpty(Td.trim(text));
   }

@@ -30,9 +30,11 @@ import org.thunderdog.challegram.loader.Receiver;
 import org.thunderdog.challegram.navigation.ViewController;
 import org.thunderdog.challegram.telegram.TdlibUi;
 import org.thunderdog.challegram.tool.Screen;
+import org.thunderdog.challegram.tool.UI;
 import org.thunderdog.challegram.ui.ListItem;
 import org.thunderdog.challegram.util.DrawableProvider;
 import org.thunderdog.challegram.util.text.Text;
+import org.thunderdog.challegram.util.text.TextColorSet;
 import org.thunderdog.challegram.util.text.TextColorSets;
 import org.thunderdog.challegram.util.text.TextWrapper;
 
@@ -48,17 +50,25 @@ public class PageBlockRelatedArticle extends PageBlock {
   private final TdlibUi.UrlOpenParameters openParameters;
 
   public PageBlockRelatedArticle (ViewController<?> context, TdApi.PageBlockRelatedArticles articles, int quoteLevel, TdApi.PageBlockRelatedArticle article, @Nullable TdlibUi.UrlOpenParameters openParameters) {
+    this(context, articles, quoteLevel, article, false, false, openParameters);
+  }
+
+  public PageBlockRelatedArticle (ViewController<?> context, TdApi.PageBlockRelatedArticles articles, int quoteLevel, TdApi.PageBlockRelatedArticle article, boolean isRichMessage, boolean isOutgoingBubble, @Nullable TdlibUi.UrlOpenParameters openParameters) {
     super(context, articles, quoteLevel);
+    setRichMessage(isRichMessage, isOutgoingBubble);
     this.article = article;
     this.openParameters = openParameters;
 
+    TextColorSet normalColorSet = isRichMessage ? (isOutgoingBubble ? TextColorSets.BubbleOut.NORMAL : TextColorSets.BubbleIn.NORMAL) : TextColorSets.InstantView.NORMAL;
+    TextColorSet secondaryColorSet = isRichMessage ? (isOutgoingBubble ? TextColorSets.BubbleOut.LIGHT : TextColorSets.BubbleIn.LIGHT) : TextColorSets.InstantView.CAPTION;
+
     if (!StringUtils.isEmpty(article.title)) {
-      title = new TextWrapper(article.title, PageBlockRichText.getParagraphProvider(), TextColorSets.InstantView.NORMAL)
+      title = new TextWrapper(article.title, PageBlockRichText.getParagraphProvider(), normalColorSet)
         .setMaxLines(3)
         .addTextFlags(Text.FLAG_ALL_BOLD | Text.FLAG_ARTICLE);
     }
     if (!StringUtils.isEmpty(article.description)) {
-      description = new TextWrapper(article.description, PageBlockRichText.getCaptionProvider(), TextColorSets.InstantView.NORMAL)
+      description = new TextWrapper(article.description, PageBlockRichText.getCaptionProvider(), normalColorSet)
         .setMaxLines(3)
         .addTextFlags(Text.FLAG_ARTICLE);
     }
@@ -73,7 +83,7 @@ public class PageBlockRelatedArticle extends PageBlock {
       info = null;
     }
     if (!StringUtils.isEmpty(info)) {
-      this.info = new TextWrapper(info, PageBlockRichText.getCaptionProvider(), TextColorSets.InstantView.CAPTION);
+      this.info = new TextWrapper(info, PageBlockRichText.getCaptionProvider(), secondaryColorSet);
     }
     if (article.photo != null) {
       if (article.photo.minithumbnail != null) {
@@ -99,17 +109,25 @@ public class PageBlockRelatedArticle extends PageBlock {
 
   @Override
   public void requestPreview (DoubleImageReceiver receiver) {
-    receiver.requestFile(miniThumbnail, preview);
+    if (article.photo != null) {
+      receiver.requestFile(miniThumbnail, preview);
+    } else {
+      receiver.clear();
+    }
   }
 
   @Override
   public int getImageContentRadius () {
-    return Screen.dp(3f);
+    return isRichMessage ? Screen.dp(8f) : Screen.dp(3f);
   }
 
   @Override
   public void requestImage (ImageReceiver receiver) {
-    receiver.requestFile(photo);
+    if (article.photo != null) {
+      receiver.requestFile(photo);
+    } else {
+      receiver.clear();
+    }
   }
 
   @Override
@@ -120,10 +138,12 @@ public class PageBlockRelatedArticle extends PageBlock {
   @Override
   protected int computeHeight (View view, int width) {
     int availLineCount = 3;
-    int maxWidth = width - Screen.dp(PageBlockRichText.TEXT_HORIZONTAL_OFFSET) * 2;
+    int horizontalOffset = isRichMessage ? 0 : Screen.dp(PageBlockRichText.TEXT_HORIZONTAL_OFFSET);
+    int maxWidth = width - horizontalOffset * 2;
     if (article.photo != null) {
       maxWidth -= Screen.dp(50f) + Screen.dp(12f);
     }
+    maxWidth = Math.max(1, maxWidth);
     if (title != null) {
       title.get(maxWidth);
       availLineCount -= title.getLineCount();
@@ -141,7 +161,8 @@ public class PageBlockRelatedArticle extends PageBlock {
 
   @Override
   public boolean handleTouchEvent (View view, MotionEvent e) {
-    return (title != null && title.onTouchEvent(view, e)) || (description != null && description.onTouchEvent(view, e)) || (info != null && info.onTouchEvent(view, e));
+    final Text.ClickCallback callback = getClickCallback();
+    return (title != null && title.onTouchEvent(view, e, callback)) || (description != null && description.onTouchEvent(view, e, callback)) || (info != null && info.onTouchEvent(view, e, callback));
   }
 
   @Override
@@ -151,15 +172,22 @@ public class PageBlockRelatedArticle extends PageBlock {
 
   @Override
   public boolean isClickable () {
-    return true;
+    return !StringUtils.isEmpty(article.url);
   }
 
   @Override
   public boolean onClick (View view, boolean isLongPress) {
+    if (StringUtils.isEmpty(article.url)) {
+      return false;
+    }
+    TdlibUi.UrlOpenParameters params = new TdlibUi.UrlOpenParameters(openParameters).forceInstantView();
+    if (params.tooltip == null && view != null) {
+      params.tooltip = UI.getContext(view.getContext()).tooltipManager().builder(view, currentViews);
+    }
     if (isLongPress) {
-      context.tdlib().ui().openUrlOptions(context, article.url, new TdlibUi.UrlOpenParameters(openParameters).forceInstantView());
+      context.tdlib().ui().openUrlOptions(context, article.url, params);
     } else {
-      context.tdlib().ui().openUrl(context, article.url, new TdlibUi.UrlOpenParameters(openParameters).forceInstantView());
+      context.tdlib().ui().openUrl(context, article.url, params);
     }
     return true;
   }
@@ -186,8 +214,32 @@ public class PageBlockRelatedArticle extends PageBlock {
   }
 
   @Override
+  @Nullable
+  public String getTextToCopy () {
+    StringBuilder sb = new StringBuilder();
+    if (title != null && !StringUtils.isEmpty(title.getText())) {
+      sb.append(title.getText());
+    }
+    if (description != null && !StringUtils.isEmpty(description.getText())) {
+      if (sb.length() > 0) sb.append('\n');
+      sb.append(description.getText());
+    }
+    if (info != null && !StringUtils.isEmpty(info.getText())) {
+      if (sb.length() > 0) sb.append('\n');
+      sb.append(info.getText());
+    }
+    return sb.length() > 0 ? sb.toString() : null;
+  }
+
+  @Override
   protected <T extends View & DrawableProvider> void drawInternal (T view, Canvas c, Receiver preview, Receiver receiver, ComplexReceiver iconReceiver) {
-    int textX = Screen.dp(PageBlockRichText.TEXT_HORIZONTAL_OFFSET);
+    drawBubbleInternal(view, getDrawWidth(view), c, preview, receiver, iconReceiver);
+  }
+
+  @Override
+  protected void drawBubbleInternal (@Nullable View view, int contentWidth, Canvas c, @Nullable Receiver preview, @Nullable Receiver receiver, @Nullable ComplexReceiver iconReceiver) {
+    int horizontalOffset = isRichMessage ? 0 : Screen.dp(PageBlockRichText.TEXT_HORIZONTAL_OFFSET);
+    int textX = horizontalOffset;
     int textY = Screen.dp(SPACING_START);
     if (title != null) {
       title.draw(c, textX, textY);
@@ -201,16 +253,18 @@ public class PageBlockRelatedArticle extends PageBlock {
       info.draw(c, textX, textY);
     }
 
-    if (preview != null) {
-      int viewWidth = view.getMeasuredWidth();
-      int left = viewWidth - Screen.dp(PageBlockRichText.TEXT_HORIZONTAL_OFFSET) - Screen.dp(50f);
+    if (article.photo != null && preview != null && receiver != null) {
+      int left = contentWidth - horizontalOffset - Screen.dp(50f);
       int top = getContentTop();
-      int right = viewWidth - Screen.dp(PageBlockRichText.TEXT_HORIZONTAL_OFFSET);
+      int right = contentWidth - horizontalOffset;
       int bottom = getContentTop() + Screen.dp(50f);
+      int radius = getImageContentRadius();
+      preview.setRadius(radius);
+      receiver.setRadius(radius);
       if (receiver.needPlaceholder()) {
         preview.setBounds(left, top, right, bottom);
         if (preview.needPlaceholder()) {
-          preview.drawPlaceholderRounded(c, getImageContentRadius());
+          preview.drawPlaceholderRounded(c, radius);
         }
         preview.draw(c);
       }

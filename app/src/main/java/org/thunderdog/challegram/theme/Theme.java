@@ -34,6 +34,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
 
+import org.drinkless.tdlib.TdApi;
 import org.thunderdog.challegram.FillingDrawable;
 import org.thunderdog.challegram.R;
 import org.thunderdog.challegram.core.Lang;
@@ -520,6 +521,96 @@ public class Theme {
 
   public static int inlineIconColor (boolean isOutBubble) {
     return getColor(isOutBubble ? ColorId.bubbleOut_inlineIcon : ColorId.inlineIcon);
+  }
+
+  public static boolean isDarkOutgoingBubble (boolean isOutBubble) {
+    return isDark() && isOutBubble;
+  }
+
+  public static boolean isStyledButton (@Nullable TdApi.ButtonStyle style) {
+    return getButtonStyleColorId(style) != ColorId.NONE;
+  }
+
+  @ColorId
+  public static int getButtonStyleColorId (@Nullable TdApi.ButtonStyle style) {
+    if (style instanceof TdApi.ButtonStyleSuccess) {
+      return ColorId.botKeyboard_button_success;
+    } else if (style instanceof TdApi.ButtonStyleDanger) {
+      return ColorId.botKeyboard_button_danger;
+    } else if (style instanceof TdApi.ButtonStylePrimary) {
+      return ColorId.botKeyboard_button_primary;
+    }
+    return ColorId.NONE;
+  }
+
+  @ColorInt
+  public static int getButtonStyleColor (@Nullable TdApi.ButtonStyle style) {
+    @ColorId int colorId = getButtonStyleColorId(style);
+    return colorId != ColorId.NONE ? getColor(colorId) : 0;
+  }
+
+  @ColorId
+  public static int getRichButtonBackgroundColorId (@Nullable TdApi.ButtonStyle style, boolean isOutBubble) {
+    if (style instanceof TdApi.ButtonStyleSuccess) {
+      return ColorId.richButton_success;
+    } else if (style instanceof TdApi.ButtonStyleDanger) {
+      return ColorId.richButton_danger;
+    } else if (style instanceof TdApi.ButtonStylePrimary) {
+      return ColorId.richButton_primary;
+    }
+    return isOutBubble ? ColorId.bubbleOut_richButton : ColorId.bubbleIn_richButton;
+  }
+
+  @ColorInt
+  public static int getRichButtonBackgroundColor (@Nullable TdApi.ButtonStyle style, boolean isOutBubble) {
+    return getColor(getRichButtonBackgroundColorId(style, isOutBubble));
+  }
+
+  @ColorId
+  public static int getRichButtonPressedColorId (@Nullable TdApi.ButtonStyle style, boolean isOutBubble) {
+    if (style instanceof TdApi.ButtonStyleSuccess) {
+      return ColorId.richButton_successPressed;
+    } else if (style instanceof TdApi.ButtonStyleDanger) {
+      return ColorId.richButton_dangerPressed;
+    } else if (style instanceof TdApi.ButtonStylePrimary) {
+      return ColorId.richButton_primaryPressed;
+    }
+    return isOutBubble ? ColorId.bubbleOut_richButtonPressed : ColorId.bubbleIn_richButtonPressed;
+  }
+
+  @ColorInt
+  public static int getRichButtonPressedColor (@Nullable TdApi.ButtonStyle style, boolean isOutBubble) {
+    return getColor(getRichButtonPressedColorId(style, isOutBubble));
+  }
+
+  @ColorId
+  public static int getRichButtonTextColorId (@Nullable TdApi.ButtonStyle style, boolean isOutBubble) {
+    if (style instanceof TdApi.ButtonStyleSuccess ||
+        style instanceof TdApi.ButtonStyleDanger ||
+        style instanceof TdApi.ButtonStylePrimary) {
+      return ColorId.richButton_styledText;
+    }
+    return isOutBubble ? ColorId.bubbleOut_richButtonText : ColorId.bubbleIn_richButtonText;
+  }
+
+  @ColorInt
+  public static int getRichButtonTextColor (@Nullable TdApi.ButtonStyle style, boolean isOutBubble) {
+    return getColor(getRichButtonTextColorId(style, isOutBubble));
+  }
+
+  @ColorInt
+  public static int bubbleDividerColor (boolean isOutBubble) {
+    return getColor(isOutBubble ? ColorId.bubbleOut_divider : ColorId.bubbleIn_divider);
+  }
+
+  @ColorInt
+  public static int bubbleTableBorderColor (boolean isOutBubble) {
+    return getColor(isOutBubble ? ColorId.bubbleOut_tableBorder : ColorId.bubbleIn_tableBorder);
+  }
+
+  @ColorInt
+  public static int bubbleTableBackgroundColor (boolean isOutBubble) {
+    return getColor(isOutBubble ? ColorId.bubbleOut_tableBackground : ColorId.bubbleIn_tableBackground);
   }
 
   public static int introDotActiveColor () {

@@ -5125,9 +5125,22 @@ public class MessagesController extends ViewController<MessagesController.Argume
     }
     if (selectedMessageIds.size() == 1) {
       MessageWithProperties message = getSingleSelectedMessage();
+      TGMessage selectedTgMessage = selectedMessageIds.valueAt(0);
+      if (selectedTgMessage instanceof TGMessageRichMessage) {
+        String richText = ((TGMessageRichMessage) selectedTgMessage).getTextToCopy();
+        if (!StringUtils.isEmpty(richText)) {
+          UI.copyText(richText, R.string.CopiedText);
+          return;
+        }
+      }
       TdApi.FormattedText formattedText = message != null ? Td.textOrCaption(message.message.content) : null;
       if (formattedText != null) {
         UI.copyText(TD.toCopyText(formattedText), R.string.CopiedText);
+      } else if (message != null && message.message.content != null && message.message.content.getConstructor() == TdApi.MessageRichMessage.CONSTRUCTOR) {
+        String richText = TD.getRichMessageText(((TdApi.MessageRichMessage) message.message.content).message);
+        if (!StringUtils.isEmpty(richText)) {
+          UI.copyText(richText, R.string.CopiedText);
+        }
       }
       return;
     }
@@ -5180,16 +5193,30 @@ public class MessagesController extends ViewController<MessagesController.Argume
         b.append(" ]");
       }
       TdApi.FormattedText text = Td.textOrCaption(msg.content);
-      if (msg.content.getConstructor() != TdApi.MessageText.CONSTRUCTOR && msg.content.getConstructor() != TdApi.MessageAnimatedEmoji.CONSTRUCTOR) {
-        b.append("\n[");
-        ContentPreview preview = ContentPreview.getChatListPreview(tdlib, msg.chatId, msg, true);
-        b.append(preview.buildText(false));
-        b.append("]");
-      }
-      //noinspection UnsafeOptInUsageError
-      if (!Td.isEmpty(text)) {
-        b.append('\n');
-        b.append(TD.toCopyText(text));
+      if (m instanceof TGMessageRichMessage) {
+        String richText = ((TGMessageRichMessage) m).getTextToCopy();
+        if (!StringUtils.isEmpty(richText)) {
+          b.append('\n');
+          b.append(richText);
+        }
+      } else if (msg.content.getConstructor() == TdApi.MessageRichMessage.CONSTRUCTOR) {
+        String richText = TD.getRichMessageText(((TdApi.MessageRichMessage) msg.content).message);
+        if (!StringUtils.isEmpty(richText)) {
+          b.append('\n');
+          b.append(richText);
+        }
+      } else {
+        if (msg.content.getConstructor() != TdApi.MessageText.CONSTRUCTOR && msg.content.getConstructor() != TdApi.MessageAnimatedEmoji.CONSTRUCTOR) {
+          b.append("\n[");
+          ContentPreview preview = ContentPreview.getChatListPreview(tdlib, msg.chatId, msg, true);
+          b.append(preview.buildText(false));
+          b.append("]");
+        }
+        //noinspection UnsafeOptInUsageError
+        if (!Td.isEmpty(text)) {
+          b.append('\n');
+          b.append(TD.toCopyText(text));
+        }
       }
     }
 

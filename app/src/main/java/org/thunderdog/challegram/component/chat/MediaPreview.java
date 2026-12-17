@@ -333,7 +333,10 @@ public abstract class MediaPreview implements ListAnimator.Measurable {
         break;
       }
       case TdApi.MessageRichMessage.CONSTRUCTOR: {
-        // TODO extract first big photo
+        TdApi.MessageRichMessage richMessage = (TdApi.MessageRichMessage) message.content;
+        if (richMessage.message != null && richMessage.message.blocks != null) {
+          return extractRichMessageMediaPreview(tdlib, richMessage.message.blocks, size, cornerRadius);
+        }
         return null;
       }
       case TdApi.MessagePhoto.CONSTRUCTOR: {
@@ -560,6 +563,127 @@ public abstract class MediaPreview implements ListAnimator.Measurable {
       default: {
         Td.assertMessageContent_e4738066();
         throw Td.unsupported(message.content);
+      }
+    }
+    return null;
+  }
+
+  @Nullable
+  private static MediaPreview extractRichMessageMediaPreview (Tdlib tdlib, TdApi.PageBlock[] blocks, int size, int cornerRadius) {
+    if (blocks == null) {
+      return null;
+    }
+    for (TdApi.PageBlock block : blocks) {
+      if (block == null) {
+        continue;
+      }
+      switch (block.getConstructor()) {
+        case TdApi.PageBlockCover.CONSTRUCTOR: {
+          TdApi.PageBlock cover = ((TdApi.PageBlockCover) block).cover;
+          if (cover != null) {
+            MediaPreview preview = extractRichMessageMediaPreview(tdlib, new TdApi.PageBlock[] {cover}, size, cornerRadius);
+            if (preview != null) {
+              return preview;
+            }
+          }
+          break;
+        }
+        case TdApi.PageBlockPhoto.CONSTRUCTOR: {
+          TdApi.PageBlockPhoto photo = (TdApi.PageBlockPhoto) block;
+          if (photo.photo != null) {
+            MediaPreview preview = valueOf(tdlib, photo.photo, size, cornerRadius, false);
+            if (preview != null) {
+              return preview;
+            }
+          }
+          break;
+        }
+        case TdApi.PageBlockVideo.CONSTRUCTOR: {
+          TdApi.PageBlockVideo video = (TdApi.PageBlockVideo) block;
+          if (video.video != null) {
+            MediaPreview preview = valueOf(tdlib, video.video, size, cornerRadius, false);
+            if (preview != null) {
+              return preview;
+            }
+          }
+          break;
+        }
+        case TdApi.PageBlockAnimation.CONSTRUCTOR: {
+          TdApi.PageBlockAnimation animation = (TdApi.PageBlockAnimation) block;
+          if (animation.animation != null) {
+            MediaPreview preview = valueOf(tdlib, animation.animation, size, cornerRadius, false);
+            if (preview != null) {
+              return preview;
+            }
+          }
+          break;
+        }
+        case TdApi.PageBlockEmbedded.CONSTRUCTOR: {
+          TdApi.PageBlockEmbedded embedded = (TdApi.PageBlockEmbedded) block;
+          if (embedded.posterPhoto != null) {
+            MediaPreview preview = valueOf(tdlib, embedded.posterPhoto, size, cornerRadius, false);
+            if (preview != null) {
+              return preview;
+            }
+          }
+          break;
+        }
+        case TdApi.PageBlockCollage.CONSTRUCTOR: {
+          MediaPreview preview = extractRichMessageMediaPreview(tdlib, ((TdApi.PageBlockCollage) block).blocks, size, cornerRadius);
+          if (preview != null) {
+            return preview;
+          }
+          break;
+        }
+        case TdApi.PageBlockSlideshow.CONSTRUCTOR: {
+          MediaPreview preview = extractRichMessageMediaPreview(tdlib, ((TdApi.PageBlockSlideshow) block).blocks, size, cornerRadius);
+          if (preview != null) {
+            return preview;
+          }
+          break;
+        }
+        case TdApi.PageBlockBlockQuote.CONSTRUCTOR: {
+          MediaPreview preview = extractRichMessageMediaPreview(tdlib, ((TdApi.PageBlockBlockQuote) block).blocks, size, cornerRadius);
+          if (preview != null) {
+            return preview;
+          }
+          break;
+        }
+        case TdApi.PageBlockExpandableBlockQuote.CONSTRUCTOR: {
+          MediaPreview preview = extractRichMessageMediaPreview(tdlib, ((TdApi.PageBlockExpandableBlockQuote) block).blocks, size, cornerRadius);
+          if (preview != null) {
+            return preview;
+          }
+          break;
+        }
+        case TdApi.PageBlockDetails.CONSTRUCTOR: {
+          MediaPreview preview = extractRichMessageMediaPreview(tdlib, ((TdApi.PageBlockDetails) block).blocks, size, cornerRadius);
+          if (preview != null) {
+            return preview;
+          }
+          break;
+        }
+        case TdApi.PageBlockEmbeddedPost.CONSTRUCTOR: {
+          MediaPreview preview = extractRichMessageMediaPreview(tdlib, ((TdApi.PageBlockEmbeddedPost) block).blocks, size, cornerRadius);
+          if (preview != null) {
+            return preview;
+          }
+          break;
+        }
+        case TdApi.PageBlockList.CONSTRUCTOR: {
+          TdApi.PageBlockList list = (TdApi.PageBlockList) block;
+          if (list.items != null) {
+            for (TdApi.PageBlockListItem item : list.items) {
+              if (item != null) {
+                MediaPreview preview = extractRichMessageMediaPreview(tdlib, item.blocks, size, cornerRadius);
+                if (preview != null) {
+                  return preview;
+                }
+              }
+            }
+          }
+          break;
+        }
       }
     }
     return null;

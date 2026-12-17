@@ -91,7 +91,30 @@ public class PageBlockRichText extends PageBlock {
   private @ColorId int backgroundColorId = ColorId.filling;
   private boolean isFullyRtl;
   private float textHorizontalOffset = TEXT_HORIZONTAL_OFFSET;
+  private float textPaddingRightExtra;
   private ClickHelper clickHelper;
+
+  public PageBlockRichText setBubblePadding (float paddingTop, float paddingBottom) {
+    this.paddingTop = paddingTop;
+    this.paddingBottom = paddingBottom;
+    return this;
+  }
+
+  public PageBlockRichText setTextPaddingRightExtra (float extraRightDp) {
+    this.textPaddingRightExtra = extraRightDp;
+    return this;
+  }
+
+  private static TextColorSet resolveColorSet (boolean isRichMessage, boolean isOutgoingBubble, TextColorSet ivColorSet, boolean isSecondary) {
+    if (!isRichMessage) {
+      return ivColorSet;
+    }
+    if (isOutgoingBubble) {
+      return isSecondary ? TextColorSets.BubbleOut.LIGHT : TextColorSets.BubbleOut.NORMAL;
+    } else {
+      return isSecondary ? TextColorSets.BubbleIn.LIGHT : TextColorSets.BubbleIn.NORMAL;
+    }
+  }
 
   @Override
   public int getBackgroundColorId () {
@@ -106,49 +129,106 @@ public class PageBlockRichText extends PageBlock {
 
   // Title of the page.
   public PageBlockRichText (ViewController<?> context, TdApi.PageBlockTitle title, int quoteLevel, boolean isFirst, boolean hasKicker, @Nullable TdlibUi.UrlOpenParameters openParameters) {
+    this(context, title, quoteLevel, isFirst, hasKicker, false, false, openParameters);
+  }
+
+  public PageBlockRichText (ViewController<?> context, TdApi.PageBlockTitle title, int quoteLevel, boolean isFirst, boolean hasKicker, boolean isRichMessage, boolean isOutgoingBubble, @Nullable TdlibUi.UrlOpenParameters openParameters) {
     super(context, title, quoteLevel);
-    setText(new TdApi.RichTextBold(title.title), getTitleProvider(), TextColorSets.InstantView.TITLE, openParameters);
-    this.paddingTop = hasKicker ? 10f : isFirst ? 20f : 16f;
-    // setPadding(16f);
-    // <h1>: margin: 21px 21px 12px;
+    setRichMessage(isRichMessage, isOutgoingBubble);
+    if (isRichMessage) {
+      this.textHorizontalOffset = 0f;
+      this.paddingTop = 10f;
+      this.paddingBottom = 6f;
+    } else {
+      this.paddingTop = hasKicker ? 10f : isFirst ? 20f : 16f;
+    }
+    setText(new TdApi.RichTextBold(title.title), getTitleProvider(), resolveColorSet(isRichMessage, isOutgoingBubble, TextColorSets.InstantView.TITLE, false), openParameters);
   }
 
   // Subtitle of the page
   public PageBlockRichText (ViewController<?> context, TdApi.PageBlockSubtitle subtitle, int quoteLevel, @Nullable TdlibUi.UrlOpenParameters openParameters) {
+    this(context, subtitle, quoteLevel, false, false, openParameters);
+  }
+
+  public PageBlockRichText (ViewController<?> context, TdApi.PageBlockSubtitle subtitle, int quoteLevel, boolean isRichMessage, boolean isOutgoingBubble, @Nullable TdlibUi.UrlOpenParameters openParameters) {
     super(context, subtitle, quoteLevel);
-    this.paddingTop = 0;
-    setText(subtitle.subtitle, getSubtitleProvider(), TextColorSets.InstantView.SUBTITLE, openParameters);
-    // setPadding(8f);
+    setRichMessage(isRichMessage, isOutgoingBubble);
+    if (isRichMessage) {
+      this.textHorizontalOffset = 0f;
+      this.paddingTop = 10f;
+      this.paddingBottom = 6f;
+    } else {
+      this.paddingTop = 0;
+    }
+    setText(subtitle.subtitle, getSubtitleProvider(), resolveColorSet(isRichMessage, isOutgoingBubble, TextColorSets.InstantView.SUBTITLE, false), openParameters);
   }
 
   // <h1> in the text
   public PageBlockRichText (ViewController<?> context, TdApi.PageBlockHeader header, int quoteLevel, @Nullable TdlibUi.UrlOpenParameters openParameters) {
+    this(context, header, quoteLevel, false, false, openParameters);
+  }
+
+  public PageBlockRichText (ViewController<?> context, TdApi.PageBlockHeader header, int quoteLevel, boolean isRichMessage, boolean isOutgoingBubble, @Nullable TdlibUi.UrlOpenParameters openParameters) {
     super(context, header, quoteLevel);
-    setText(new TdApi.RichTextBold(header.header), getHeaderProvider(), TextColorSets.InstantView.HEADER, Text.FLAG_ARTICLE, openParameters);
-    this.paddingTop = 14f;
-    this.paddingBottom = 8f;
-    // setPadding(14f);
+    setRichMessage(isRichMessage, isOutgoingBubble);
+    if (isRichMessage) {
+      this.textHorizontalOffset = 0f;
+      this.paddingTop = 10f;
+      this.paddingBottom = 6f;
+    } else {
+      this.paddingTop = 14f;
+      this.paddingBottom = 8f;
+    }
+    setText(new TdApi.RichTextBold(header.header), getHeaderProvider(), resolveColorSet(isRichMessage, isOutgoingBubble, TextColorSets.InstantView.HEADER, false), Text.FLAG_ARTICLE, openParameters);
   }
 
   public PageBlockRichText (ViewController<?> context, TdApi.PageBlockSubheader header, int quoteLevel, @Nullable TdlibUi.UrlOpenParameters openParameters) {
+    this(context, header, quoteLevel, false, false, openParameters);
+  }
+
+  public PageBlockRichText (ViewController<?> context, TdApi.PageBlockSubheader header, int quoteLevel, boolean isRichMessage, boolean isOutgoingBubble, @Nullable TdlibUi.UrlOpenParameters openParameters) {
     super(context, header, quoteLevel);
-    setText(new TdApi.RichTextBold(header.subheader), getSubheaderProvider(), TextColorSets.InstantView.SUBHEADER, Text.FLAG_ARTICLE, openParameters);
-    this.paddingTop = 8f;
-    // setPadding(14f);
+    setRichMessage(isRichMessage, isOutgoingBubble);
+    if (isRichMessage) {
+      this.textHorizontalOffset = 0f;
+      this.paddingTop = 10f;
+      this.paddingBottom = 6f;
+    } else {
+      this.paddingTop = 8f;
+    }
+    setText(new TdApi.RichTextBold(header.subheader), getSubheaderProvider(), resolveColorSet(isRichMessage, isOutgoingBubble, TextColorSets.InstantView.SUBHEADER, false), Text.FLAG_ARTICLE, openParameters);
   }
 
   public PageBlockRichText (ViewController<?> context, TdApi.PageBlockKicker kicker, int quoteLevel, @Nullable TdlibUi.UrlOpenParameters openParameters) {
+    this(context, kicker, quoteLevel, false, false, openParameters);
+  }
+
+  public PageBlockRichText (ViewController<?> context, TdApi.PageBlockKicker kicker, int quoteLevel, boolean isRichMessage, boolean isOutgoingBubble, @Nullable TdlibUi.UrlOpenParameters openParameters) {
     super(context, kicker, quoteLevel);
-    this.paddingTop = 16f;
-    this.paddingBottom = 3f;
-    setText(new TdApi.RichTextBold(kicker.kicker), getCaptionProvider(), TextColorSets.InstantView.CAPTION, Text.FLAG_ARTICLE, openParameters);
-    // setPadding(10f);
+    setRichMessage(isRichMessage, isOutgoingBubble);
+    if (isRichMessage) {
+      this.textHorizontalOffset = 0f;
+      this.paddingTop = 10f;
+      this.paddingBottom = 6f;
+    } else {
+      this.paddingTop = 16f;
+      this.paddingBottom = 3f;
+    }
+    setText(new TdApi.RichTextBold(kicker.kicker), getCaptionProvider(), resolveColorSet(isRichMessage, isOutgoingBubble, TextColorSets.InstantView.CAPTION, true), Text.FLAG_ARTICLE, openParameters);
   }
 
   // Author & publication date of the page
 
   public PageBlockRichText (ViewController<?> context, TdApi.PageBlockAuthorDate authorDate, int quoteLevel, int viewCount, @Nullable TdlibUi.UrlOpenParameters openParameters) {
+    this(context, authorDate, quoteLevel, viewCount, false, false, openParameters);
+  }
+
+  public PageBlockRichText (ViewController<?> context, TdApi.PageBlockAuthorDate authorDate, int quoteLevel, int viewCount, boolean isRichMessage, boolean isOutgoingBubble, @Nullable TdlibUi.UrlOpenParameters openParameters) {
     super(context, authorDate, quoteLevel);
+    setRichMessage(isRichMessage, isOutgoingBubble);
+    if (isRichMessage) {
+      this.textHorizontalOffset = 0f;
+    }
     String author = TD.getText(authorDate.author).trim();
     this.paddingTop = this.paddingBottom = 8f;
     if (author.isEmpty() && authorDate.publishDate == 0) {
@@ -171,7 +251,7 @@ public class PageBlockRichText extends PageBlock {
       richTexts.add(new TdApi.RichTextPlain(Lang.plural(R.string.xViews, viewCount)));
     }
     TdApi.RichText richText = richTexts.size() == 1 ? richTexts.get(0) : new TdApi.RichTexts(richTexts.toArray(new TdApi.RichText[0]));
-    setText(richText, getAuthorProvider(), TextColorSets.InstantView.AUTHOR, openParameters);
+    setText(richText, getAuthorProvider(), resolveColorSet(isRichMessage, isOutgoingBubble, TextColorSets.InstantView.AUTHOR, true), openParameters);
   }
 
   public static long buildAgoUpdateTime (Tdlib tdlib, int publishDate) { // TODO use this to refresh 1 minute -> 2 minutes, today -> yesterday, etc
@@ -208,37 +288,98 @@ public class PageBlockRichText extends PageBlock {
   }
 
   public PageBlockRichText (ViewController<?> context, TdApi.PageBlockParagraph paragraph, int quoteLevel, @Nullable TdlibUi.UrlOpenParameters openParameters) {
+    this(context, paragraph, quoteLevel, false, false, false, openParameters);
+  }
+
+  public PageBlockRichText (ViewController<?> context, TdApi.PageBlockParagraph paragraph, int quoteLevel, boolean isRichMessage, boolean isOutgoingBubble, boolean noTopPadding, @Nullable TdlibUi.UrlOpenParameters openParameters) {
     super(context, paragraph, quoteLevel);
-    setText(paragraph.text, getParagraphProvider(), TextColorSets.InstantView.NORMAL, Text.FLAG_ARTICLE, openParameters);
+    setRichMessage(isRichMessage, isOutgoingBubble);
+    if (isRichMessage) {
+      this.textHorizontalOffset = 0f;
+      this.paddingTop = noTopPadding ? 0f : 6f;
+      this.paddingBottom = 6f;
+    }
+    setText(paragraph.text, getParagraphProvider(), resolveColorSet(isRichMessage, isOutgoingBubble, TextColorSets.InstantView.NORMAL, false), Text.FLAG_ARTICLE, openParameters);
   }
 
   public PageBlockRichText (ViewController<?> context, TdApi.PageBlockPreformatted preformatted, int quoteLevel, @Nullable TdlibUi.UrlOpenParameters openParameters) {
+    this(context, preformatted, quoteLevel, false, false, openParameters);
+  }
+
+  public PageBlockRichText (ViewController<?> context, TdApi.PageBlockPreformatted preformatted, int quoteLevel, boolean isRichMessage, boolean isOutgoingBubble, @Nullable TdlibUi.UrlOpenParameters openParameters) {
     super(context, preformatted, quoteLevel);
-    setText(preformatted.text, getPreformattedProvider(), TextColorSets.InstantView.NORMAL, Text.FLAG_ARTICLE, openParameters);
-    this.backgroundColorId = ColorId.iv_preBlockBackground;
-    this.textHorizontalOffset = TEXT_HORIZONTAL_OFFSET_PRE_BLOCK;
+    setRichMessage(isRichMessage, isOutgoingBubble);
+    setText(preformatted.text, getPreformattedProvider(), resolveColorSet(isRichMessage, isOutgoingBubble, TextColorSets.InstantView.NORMAL, false), Text.FLAG_ARTICLE, openParameters);
+    if (isRichMessage) {
+      this.backgroundColorId = isOutgoingBubble ? ColorId.bubbleOut_codeBlockBackground : ColorId.bubbleIn_codeBlockBackground;
+      this.textHorizontalOffset = 0f;
+      this.paddingTop = 4f;
+      this.paddingBottom = 4f;
+    } else {
+      this.backgroundColorId = ColorId.iv_preBlockBackground;
+      this.textHorizontalOffset = TEXT_HORIZONTAL_OFFSET_PRE_BLOCK;
+    }
   }
 
   public PageBlockRichText (ViewController<?> context, TdApi.PageBlockRelatedArticles articles, int quoteLevel, @Nullable TdlibUi.UrlOpenParameters openParameters) {
+    this(context, articles, quoteLevel, false, false, openParameters);
+  }
+
+  public PageBlockRichText (ViewController<?> context, TdApi.PageBlockRelatedArticles articles, int quoteLevel, boolean isRichMessage, boolean isOutgoingBubble, @Nullable TdlibUi.UrlOpenParameters openParameters) {
     super(context, articles, quoteLevel);
-    setText(new TdApi.RichTextBold(articles.header), getParagraphProvider(), TextColorSets.InstantView.CAPTION, openParameters);
+    setRichMessage(isRichMessage, isOutgoingBubble);
+    if (isRichMessage) {
+      this.textHorizontalOffset = 0f;
+    }
+    setText(new TdApi.RichTextBold(articles.header), getParagraphProvider(), resolveColorSet(isRichMessage, isOutgoingBubble, TextColorSets.InstantView.CAPTION, true), openParameters);
   }
 
   public PageBlockRichText (ViewController<?> context, TdApi.PageBlockTable table, int quoteLevel, @Nullable TdlibUi.UrlOpenParameters openParameters) {
+    this(context, table, quoteLevel, false, false, openParameters);
+  }
+
+  public PageBlockRichText (ViewController<?> context, TdApi.PageBlockTable table, int quoteLevel, boolean isRichMessage, boolean isOutgoingBubble, @Nullable TdlibUi.UrlOpenParameters openParameters) {
     super(context, table, quoteLevel);
-    this.paddingTop = 15f;
-    this.paddingBottom = 2f;
-    setText(table.caption, getCaptionProvider(), TextColorSets.InstantView.CAPTION, Text.FLAG_ARTICLE | Text.FLAG_ALIGN_CENTER, openParameters);
+    setRichMessage(isRichMessage, isOutgoingBubble);
+    if (isRichMessage) {
+      this.textHorizontalOffset = 0f;
+      this.paddingTop = 6f;
+      this.paddingBottom = 2f;
+    } else {
+      this.paddingTop = 15f;
+      this.paddingBottom = 2f;
+    }
+    setText(table.caption, getCaptionProvider(), resolveColorSet(isRichMessage, isOutgoingBubble, TextColorSets.InstantView.CAPTION, true), Text.FLAG_ARTICLE | Text.FLAG_ALIGN_CENTER, openParameters);
   }
 
   private BoolAnimator detailsOpened;
 
   public PageBlockRichText (ViewController<?> context, TdApi.PageBlockDetails details, int quoteLevel, @Nullable TdlibUi.UrlOpenParameters openParameters) {
+    this(context, details, quoteLevel, false, false, openParameters);
+  }
+
+  public PageBlockRichText (ViewController<?> context, TdApi.PageBlockDetails details, int quoteLevel, boolean isRichMessage, boolean isOutgoingBubble, @Nullable TdlibUi.UrlOpenParameters openParameters) {
     super(context, details, quoteLevel);
+    setRichMessage(isRichMessage, isOutgoingBubble);
     this.detailsOpened = new BoolAnimator(0, (id, factor, fraction, callee) -> currentViews.invalidate(), AnimatorUtils.DECELERATE_INTERPOLATOR, 180l, details.isOpen);
-    this.paddingTop = 15f;
-    this.paddingBottom = 12f;
-    setText(details.header, getParagraphProvider(), TextColorSets.InstantView.NORMAL, Text.FLAG_ARTICLE, openParameters);
+    if (isRichMessage) {
+      this.textHorizontalOffset = 0f;
+      this.paddingTop = 6f;
+      this.paddingBottom = 6f;
+    } else {
+      this.paddingTop = 15f;
+      this.paddingBottom = 12f;
+    }
+    setText(details.header, getParagraphProvider(), resolveColorSet(isRichMessage, isOutgoingBubble, TextColorSets.InstantView.NORMAL, false), Text.FLAG_ARTICLE, openParameters);
+  }
+
+  public PageBlockRichText (ViewController<?> context, @Nullable TdApi.PageBlock block, int quoteLevel, @NonNull TdApi.RichText richText, @NonNull TextStyleProvider provider, boolean isSecondaryColor, float paddingTop, float paddingBottom, float horizontalOffset, boolean isRichMessage, boolean isOutgoingBubble, @Nullable TdlibUi.UrlOpenParameters openParameters) {
+    super(context, block, quoteLevel);
+    setRichMessage(isRichMessage, isOutgoingBubble);
+    this.paddingTop = paddingTop;
+    this.paddingBottom = paddingBottom;
+    this.textHorizontalOffset = horizontalOffset;
+    setText(richText, provider, resolveColorSet(isRichMessage, isOutgoingBubble, isSecondaryColor ? TextColorSets.InstantView.CAPTION : TextColorSets.InstantView.NORMAL, isSecondaryColor), Text.FLAG_ARTICLE, openParameters);
   }
 
   public boolean toggleDetailsOpened () {
@@ -251,8 +392,18 @@ public class PageBlockRichText extends PageBlock {
   }
 
   public PageBlockRichText (ViewController<?> context, TdApi.PageBlockList list, int quoteLevel, @Nullable TdlibUi.UrlOpenParameters openParameters) {
+    this(context, list, quoteLevel, false, false, openParameters);
+  }
+
+  public PageBlockRichText (ViewController<?> context, TdApi.PageBlockList list, int quoteLevel, boolean isRichMessage, boolean isOutgoingBubble, @Nullable TdlibUi.UrlOpenParameters openParameters) {
     super(context, list, quoteLevel);
-    setText(new TdApi.RichTextPlain(""), getParagraphProvider(), TextColorSets.InstantView.NORMAL, openParameters);
+    setRichMessage(isRichMessage, isOutgoingBubble);
+    if (isRichMessage) {
+      this.textHorizontalOffset = 0f;
+      this.paddingTop = 3f;
+      this.paddingBottom = 3f;
+    }
+    setText(new TdApi.RichTextPlain(""), getParagraphProvider(), resolveColorSet(isRichMessage, isOutgoingBubble, TextColorSets.InstantView.NORMAL, false), openParameters);
   }
 
   private boolean forceBackground;
@@ -261,11 +412,21 @@ public class PageBlockRichText extends PageBlock {
   private AvatarPlaceholder avatarPlaceholder;
 
   public PageBlockRichText (ViewController<?> context, TdApi.PageBlockChatLink chatLink, int quoteLevel, boolean isOverlay, int viewCount, @Nullable TdlibUi.UrlOpenParameters openParameters) {
+    this(context, chatLink, quoteLevel, isOverlay, viewCount, false, false, openParameters);
+  }
+
+  public PageBlockRichText (ViewController<?> context, TdApi.PageBlockChatLink chatLink, int quoteLevel, boolean isOverlay, int viewCount, boolean isRichMessage, boolean isOutgoingBubble, @Nullable TdlibUi.UrlOpenParameters openParameters) {
     super(context, chatLink, quoteLevel);
-    this.paddingTop = this.paddingBottom = 16f;
-    setText(new TdApi.RichTextBold(new TdApi.RichTextPlain(chatLink.title)), getParagraphProvider(), isOverlay ? TextColorSets.InstantView.CHAT_LINK_OVERLAY : TextColorSets.InstantView.NORMAL, openParameters);
-    this.forceBackground = isOverlay;
-    this.backgroundColorId = isOverlay ? ColorId.iv_chatLinkOverlayBackground : ColorId.iv_chatLinkBackground;
+    setRichMessage(isRichMessage, isOutgoingBubble);
+    if (isRichMessage) {
+      this.textHorizontalOffset = 0f;
+      this.paddingTop = this.paddingBottom = 8f;
+    } else {
+      this.paddingTop = this.paddingBottom = 16f;
+    }
+    setText(new TdApi.RichTextBold(new TdApi.RichTextPlain(chatLink.title)), getParagraphProvider(), isOverlay ? TextColorSets.InstantView.CHAT_LINK_OVERLAY : resolveColorSet(isRichMessage, isOutgoingBubble, TextColorSets.InstantView.NORMAL, false), openParameters);
+    this.forceBackground = !isRichMessage && isOverlay;
+    this.backgroundColorId = isRichMessage ? ColorId.NONE : (isOverlay ? ColorId.iv_chatLinkOverlayBackground : ColorId.iv_chatLinkBackground);
     this.clickHelper = new ClickHelper(new ClickHelper.Delegate() {
       @Override
       public boolean needClickAt (View view, float x, float y) {
@@ -318,8 +479,10 @@ public class PageBlockRichText extends PageBlock {
       CharSequence text = context.tdlib().status().chatStatus(chat);
       subtitle = new TextWrapper(text.toString(), getCreditProvider(), this.text.getTextColorSet())
         .setEntities(TextEntity.valueOf(context.tdlib(), text.toString(), TD.toEntities(text, false), openParameters), null)
+        .setClickCallback(getClickCallback())
         .setMaxLines(1);
-      subtitle.prepare(getMaxWidth() - getTextPaddingLeft() - getTextPaddingRight() - (quoteLevel * Screen.dp(QUOTE_OFFSET)) - avatarSize);
+      int quotePadding = isRichMessage ? 0 : (quoteLevel * Screen.dp(QUOTE_OFFSET));
+      subtitle.prepare(Math.max(1, getMaxWidth() - getTextPaddingLeft() - getTextPaddingRight() - quotePadding - avatarSize));
       if (currentViews.hasAnyTargetToInvalidate() && context.isAttachedToNavigationController() && SystemClock.uptimeMillis() - time > 50) {
         subtitleVisible = new BoolAnimator(0, (id, factor, fraction, callee) -> {
           currentViews.invalidate();
@@ -332,8 +495,16 @@ public class PageBlockRichText extends PageBlock {
   }
 
   public PageBlockRichText (ViewController<?> context, TdApi.PageBlockFooter footer, int quoteLevel, boolean isPost, @Nullable TdlibUi.UrlOpenParameters openParameters) {
+    this(context, footer, quoteLevel, isPost, false, false, openParameters);
+  }
+
+  public PageBlockRichText (ViewController<?> context, TdApi.PageBlockFooter footer, int quoteLevel, boolean isPost, boolean isRichMessage, boolean isOutgoingBubble, @Nullable TdlibUi.UrlOpenParameters openParameters) {
     super(context, footer, quoteLevel);
-    setText(footer.footer, getFooterProvider(), TextColorSets.InstantView.FOOTER, openParameters);
+    setRichMessage(isRichMessage, isOutgoingBubble);
+    if (isRichMessage) {
+      this.textHorizontalOffset = 0f;
+    }
+    setText(footer.footer, getFooterProvider(), resolveColorSet(isRichMessage, isOutgoingBubble, TextColorSets.InstantView.FOOTER, true), openParameters);
     if (!isPost) {
       this.backgroundColorId = ColorId.NONE;
     } else {
@@ -342,49 +513,79 @@ public class PageBlockRichText extends PageBlock {
   }
 
   public PageBlockRichText (ViewController<?> context, TdApi.PageBlockBlockQuote blockQuote, int quoteLevel, @Nullable TdlibUi.UrlOpenParameters openParameters) {
+    this(context, blockQuote, quoteLevel, false, false, openParameters);
+  }
+
+  public PageBlockRichText (ViewController<?> context, TdApi.PageBlockBlockQuote blockQuote, int quoteLevel, boolean isRichMessage, boolean isOutgoingBubble, @Nullable TdlibUi.UrlOpenParameters openParameters) {
     super(context, blockQuote, quoteLevel);
-    setText(blockQuote.credit, getCaptionProvider(), TextColorSets.InstantView.CAPTION, Text.FLAG_ARTICLE, openParameters);
-    if (blockQuote.blocks.length > 0) {
-      paddingTop = 3f;
+    setRichMessage(isRichMessage, isOutgoingBubble);
+    setText(blockQuote.credit, getCaptionProvider(), resolveColorSet(isRichMessage, isOutgoingBubble, TextColorSets.InstantView.CAPTION, true), Text.FLAG_ARTICLE, openParameters);
+    if (isRichMessage) {
+      this.textHorizontalOffset = 0f;
+      paddingTop = blockQuote.blocks.length > 0 ? 2f : 4f;
+      paddingBottom = 4f;
+      this.textPaddingRightExtra = 12f;
     } else {
-      paddingTop = 12f;
+      if (blockQuote.blocks.length > 0) {
+        paddingTop = 3f;
+      } else {
+        paddingTop = 12f;
+      }
+      paddingBottom = 12f;
     }
-    paddingBottom = 12f;
-    // TextColorSets.InstantView.BLOCK_QUOTE
   }
 
   public PageBlockRichText (ViewController<?> context, TdApi.PageBlockPullQuote pullQuote, int quoteLevel, boolean isCredit, @Nullable TdlibUi.UrlOpenParameters openParameters) {
+    this(context, pullQuote, quoteLevel, isCredit, false, false, openParameters);
+  }
+
+  public PageBlockRichText (ViewController<?> context, TdApi.PageBlockPullQuote pullQuote, int quoteLevel, boolean isCredit, boolean isRichMessage, boolean isOutgoingBubble, @Nullable TdlibUi.UrlOpenParameters openParameters) {
     super(context, pullQuote, quoteLevel);
+    setRichMessage(isRichMessage, isOutgoingBubble);
     if (isCredit) {
-      setText(pullQuote.credit, getCaptionProvider(), TextColorSets.InstantView.CAPTION, Text.FLAG_ALIGN_CENTER | Text.FLAG_ARTICLE, openParameters);
+      setText(pullQuote.credit, getCaptionProvider(), resolveColorSet(isRichMessage, isOutgoingBubble, TextColorSets.InstantView.CAPTION, true), Text.FLAG_ALIGN_CENTER | Text.FLAG_ARTICLE, openParameters);
       paddingTop = 3f;
+      if (isRichMessage) {
+        paddingBottom = 16f;
+      }
     } else {
-      setText(pullQuote.text, getPullQuoteProvider(), TextColorSets.InstantView.PULL_QUOTE, Text.FLAG_ALIGN_CENTER | Text.FLAG_ARTICLE, openParameters);
-      if (!Td.isEmpty(pullQuote.credit)) {
+      setText(pullQuote.text, getPullQuoteProvider(), resolveColorSet(isRichMessage, isOutgoingBubble, TextColorSets.InstantView.PULL_QUOTE, false), Text.FLAG_ALIGN_CENTER | Text.FLAG_ARTICLE, openParameters);
+      if (isRichMessage) {
+        paddingTop = 16f;
+        paddingBottom = !Td.isEmpty(pullQuote.credit) ? 3f : 16f;
+      } else if (!Td.isEmpty(pullQuote.credit)) {
         paddingBottom = 3f;
       }
     }
-    this.textHorizontalOffset = TEXT_HORIZONTAL_OFFSET_PULL_QUOTE;
+    this.textHorizontalOffset = isRichMessage ? 30f : TEXT_HORIZONTAL_OFFSET_PULL_QUOTE;
   }
 
   public PageBlockRichText (ViewController<?> context, TdApi.PageBlock mediaBlock, int quoteLevel, TdApi.PageBlockCaption caption, boolean isCredit, boolean isCover, @Nullable TdlibUi.UrlOpenParameters openParameters) {
+    this(context, mediaBlock, quoteLevel, caption, isCredit, isCover, false, false, openParameters);
+  }
+
+  public PageBlockRichText (ViewController<?> context, TdApi.PageBlock mediaBlock, int quoteLevel, TdApi.PageBlockCaption caption, boolean isCredit, boolean isCover, boolean isRichMessage, boolean isOutgoingBubble, @Nullable TdlibUi.UrlOpenParameters openParameters) {
     super(context, mediaBlock, quoteLevel);
+    setRichMessage(isRichMessage, isOutgoingBubble);
+    if (isRichMessage) {
+      this.textHorizontalOffset = 0f;
+    }
     if (isCredit) {
       if (!Td.isEmpty(caption.text)) {
         paddingTop = 2f;
       } else {
-        paddingTop = 10f;
+        paddingTop = isRichMessage ? 6f : 10f;
       }
-      setText(caption.credit, getCreditProvider(), TextColorSets.InstantView.CAPTION, Text.FLAG_ARTICLE, openParameters);
-      paddingBottom = isCover ? 2f : 8f;
+      setText(caption.credit, getCreditProvider(), resolveColorSet(isRichMessage, isOutgoingBubble, TextColorSets.InstantView.CAPTION, true), Text.FLAG_ARTICLE, openParameters);
+      paddingBottom = isCover ? 2f : (isRichMessage ? 6f : 8f);
     } else {
       if (!Td.isEmpty(caption.credit)) {
         paddingBottom = 2f;
       } else {
-        paddingBottom = isCover ? 2f : 8f;
+        paddingBottom = isCover ? 2f : (isRichMessage ? 6f : 8f);
       }
-      paddingTop = 10f;
-      setText(caption.text, getCaptionProvider(), TextColorSets.InstantView.CAPTION, Text.FLAG_ARTICLE, openParameters);
+      paddingTop = isRichMessage ? 6f : 10f;
+      setText(caption.text, getCaptionProvider(), resolveColorSet(isRichMessage, isOutgoingBubble, TextColorSets.InstantView.CAPTION, true), Text.FLAG_ARTICLE, openParameters);
     }
   }
 
@@ -393,12 +594,20 @@ public class PageBlockRichText extends PageBlock {
   private TdlibAccentColor accentColor;
 
   public PageBlockRichText (ViewController<?> context, TdApi.PageBlockEmbeddedPost embeddedPost, int quoteLevel, @Nullable TdlibUi.UrlOpenParameters openParameters) {
+    this(context, embeddedPost, quoteLevel, false, false, openParameters);
+  }
+
+  public PageBlockRichText (ViewController<?> context, TdApi.PageBlockEmbeddedPost embeddedPost, int quoteLevel, boolean isRichMessage, boolean isOutgoingBubble, @Nullable TdlibUi.UrlOpenParameters openParameters) {
     super(context, embeddedPost, quoteLevel);
+    setRichMessage(isRichMessage, isOutgoingBubble);
+    if (isRichMessage) {
+      this.textHorizontalOffset = 0f;
+    }
     setText(new TdApi.RichTexts(new TdApi.RichText[]{
       new TdApi.RichTextPlain(embeddedPost.author),
       new TdApi.RichTextPlain("\n"),
       new TdApi.RichTextPlain(buildAgo(context.tdlib(), embeddedPost.date))
-    }), getFooterProvider(), TextColorSets.InstantView.AUTHOR, Text.FLAG_ARTICLE, openParameters);
+    }), getFooterProvider(), resolveColorSet(isRichMessage, isOutgoingBubble, TextColorSets.InstantView.AUTHOR, true), Text.FLAG_ARTICLE, openParameters);
 
     this.needAvatar = true;
     TdApi.PhotoSize size = Td.findSmallest(embeddedPost.authorPhoto);
@@ -443,13 +652,15 @@ public class PageBlockRichText extends PageBlock {
   }
 
   private void setText (TdApi.RichText richText, TextStyleProvider textStyleProvider, TextColorSet colorSet, int flags, @Nullable  TdlibUi.UrlOpenParameters openParameters) {
-    this.text = TextWrapper.parseRichText(context, context instanceof Text.ClickCallback ? (Text.ClickCallback) context : null, richText, textStyleProvider, colorSet, openParameters, (wrapper, text, specificMedia) -> {
+    this.text = TextWrapper.parseRichText(context, getClickCallback(), richText, textStyleProvider, colorSet, openParameters, (wrapper, text, specificMedia) -> {
       if (this.text == wrapper) {
         for (View view : currentViews) {
           if (view instanceof PageBlockView) {
             if (!text.invalidateMediaContent(((PageBlockView) view).getIconReceiver(), specificMedia)) {
               ((PageBlockView) view).invalidateIconsContent(this);
             }
+          } else {
+            view.invalidate();
           }
         }
       }
@@ -457,6 +668,17 @@ public class PageBlockRichText extends PageBlock {
     this.text.setViewProvider(currentViews);
     if (flags != 0) {
       this.text.addTextFlags(flags);
+    }
+  }
+
+  @Override
+  public void setParentMessage (@Nullable TGMessage parentMessage) {
+    super.setParentMessage(parentMessage);
+    if (this.text != null) {
+      this.text.setClickCallback(getClickCallback());
+    }
+    if (this.subtitle != null) {
+      this.subtitle.setClickCallback(getClickCallback());
     }
   }
 
@@ -484,7 +706,7 @@ public class PageBlockRichText extends PageBlock {
   }
 
   private int getTextPaddingRight () {
-    return Math.max(getMinimumContentPadding(false), Screen.dp(textHorizontalOffset));
+    return Math.max(getMinimumContentPadding(false), Screen.dp(textHorizontalOffset)) + Screen.dp(textPaddingRightExtra) + (isRichMessage && quoteLevel > 0 ? Screen.dp(QUOTE_OFFSET) * quoteLevel : 0);
   }
 
   @Override
@@ -492,7 +714,8 @@ public class PageBlockRichText extends PageBlock {
     if (text != null) {
       final int paddingLeft = getTextPaddingLeft();
       final int paddingRight = getTextPaddingRight();
-      final int textMaxWidth = width - paddingLeft - paddingRight - (quoteLevel * Screen.dp(QUOTE_OFFSET));
+      final int quotePadding = isRichMessage ? 0 : (quoteLevel * Screen.dp(QUOTE_OFFSET));
+      final int textMaxWidth = Math.max(1, width - paddingLeft - paddingRight - quotePadding);
       Text text = this.text.prepare(textMaxWidth);
       if (subtitle != null) {
         subtitle.prepare(textMaxWidth);
@@ -501,6 +724,12 @@ public class PageBlockRichText extends PageBlock {
       return this.text.getHeight() + getContentTop() + getTextPaddingBottom();
     }
     return 0;
+  }
+
+  @Override
+  @Nullable
+  public String getTextToCopy () {
+    return text != null ? text.getText() : null;
   }
 
   @Override
@@ -519,7 +748,8 @@ public class PageBlockRichText extends PageBlock {
 
   @Override
   public boolean handleTouchEvent (View view, MotionEvent e) {
-    return (clickHelper != null && clickHelper.onTouchEvent(view, e)) || (text != null && text.onTouchEvent(view, e));
+    final Text.ClickCallback callback = getClickCallback();
+    return (clickHelper != null && clickHelper.onTouchEvent(view, e)) || (text != null && text.onTouchEvent(view, e, callback));
   }
 
   @Override
@@ -556,8 +786,13 @@ public class PageBlockRichText extends PageBlock {
 
   @Override
   public void drawInternal (View view, Canvas c, Receiver preview, Receiver receiver, @Nullable ComplexReceiver iconReceiver) {
+    drawBubbleInternal(view, getDrawWidth(view), c, preview, receiver, iconReceiver);
+  }
+
+  @Override
+  protected void drawBubbleInternal (@Nullable View view, int contentWidth, Canvas c, @Nullable Receiver preview, @Nullable Receiver receiver, @Nullable ComplexReceiver iconReceiver) {
     if (text != null) {
-      int viewWidth = view.getMeasuredWidth();
+      int viewWidth = contentWidth;
       int textLeft = getTextPaddingLeft();
       int textTop = getContentTop();
 
@@ -586,7 +821,7 @@ public class PageBlockRichText extends PageBlock {
       }
 
       for (int extraLevel = 0; extraLevel < quoteLevel; extraLevel++) {
-        final int lineColor = Theme.getColor(ColorId.iv_blockQuoteLine);
+        final int lineColor = Theme.getColor(isRichMessage ? (isOutgoingBubble ? ColorId.bubbleOut_blockQuoteLine : ColorId.bubbleIn_blockQuoteLine) : ColorId.iv_blockQuoteLine);
         RectF rectF = Paints.getRectF();
         int lineWidth = Screen.dp(3f);
         int linePadding = Screen.dp(8f) / 2;
@@ -605,29 +840,30 @@ public class PageBlockRichText extends PageBlock {
           c.drawRect(rectF.left, 0, rectF.right, rectF.top + lineWidth, Paints.fillingPaint(lineColor));
         }
         if (mergeBottom) {
-          c.drawRect(rectF.left, rectF.bottom - lineWidth, rectF.right, view.getMeasuredHeight(), Paints.fillingPaint(lineColor));
+          c.drawRect(rectF.left, rectF.bottom - lineWidth, rectF.right, getComputedHeight(), Paints.fillingPaint(lineColor));
         }
       }
 
-      int textX = textLeft;
       int textEndX;
       if (quoteLevel > 0) {
         if (isFullyRtl) {
-          textEndX = viewWidth - textX - Screen.dp(QUOTE_OFFSET) * quoteLevel;
+          textEndX = viewWidth - getTextPaddingRight();
         } else {
-          textX += Screen.dp(QUOTE_OFFSET) * quoteLevel;
-          textEndX = textX + text.getWidth();
+          textLeft += Screen.dp(QUOTE_OFFSET) * quoteLevel;
+          textEndX = textLeft + text.getWidth();
         }
       } else {
-        textEndX = viewWidth - textX;
+        textEndX = viewWidth - getTextPaddingRight();
       }
-      textLeft += Screen.dp(QUOTE_OFFSET) * quoteLevel;
 
       if (detailsOpened != null) {
         int iconLeft = textLeft - Screen.dp(18f);
         int iconTop = textTop + text.getLineCenterY();
-        DrawAlgorithms.drawCollapse(c, iconLeft, iconTop, Theme.getColor(ColorId.iv_icon), detailsOpened.getFloatValue(), 0f);
-        c.drawRect(0, view.getMeasuredHeight() - Screen.separatorSize(), viewWidth, view.getMeasuredHeight(), Paints.fillingPaint(Theme.getColor(ColorId.iv_separator)));
+        int iconColor = Theme.getColor(isRichMessage ? (isOutgoingBubble ? ColorId.bubbleOut_time : ColorId.bubbleIn_time) : ColorId.iv_icon);
+        DrawAlgorithms.drawCollapse(c, iconLeft, iconTop, iconColor, detailsOpened.getFloatValue(), 0f);
+        if (!isRichMessage) {
+          c.drawRect(0, getComputedHeight() - Screen.separatorSize(), viewWidth, getComputedHeight(), Paints.fillingPaint(Theme.getColor(ColorId.iv_separator)));
+        }
       }
 
       if (subtitle != null) {

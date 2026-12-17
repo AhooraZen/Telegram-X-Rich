@@ -230,3 +230,11 @@ syntaxBuiltin: #006552
 syntaxUrl: #02629C
 syntaxInserted: #207029
 syntaxDeleted: #A12F2F
+botKeyboard_button_primary, richButton_primary: #229AF0
+richButton_primaryPressed: #1B82CC
+botKeyboard_button_danger, richButton_danger: #DB4646
+richButton_dangerPressed: #C03939
+botKeyboard_button_success, richButton_success: #40B135
+richButton_successPressed: #35962B
+richButton_styledText: #FFF
+bubbleIn_tableBackground, bubbleOut_tableBackground: #0000000A

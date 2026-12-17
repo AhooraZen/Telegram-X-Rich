@@ -26,6 +26,7 @@ import org.thunderdog.challegram.R;
 import org.thunderdog.challegram.config.Config;
 import org.thunderdog.challegram.core.Lang;
 import org.thunderdog.challegram.data.TD;
+import org.thunderdog.challegram.data.TGInlineKeyboard;
 import org.thunderdog.challegram.navigation.ViewController;
 import org.thunderdog.challegram.telegram.Tdlib;
 import org.thunderdog.challegram.telegram.TdlibContext;
@@ -182,6 +183,12 @@ public class TextEntityCustom extends TextEntity {
     if (mathematicalExpression != null) {
       copy.setMathematicalExpression(mathematicalExpression);
     }
+    if (linkType != LINK_TYPE_NONE) {
+      copy.setLink(linkOffset, linkLength, linkType, link, linkCached);
+    }
+    if (button != null) {
+      copy.setButton(button);
+    }
     return copy;
   }
 
@@ -195,27 +202,38 @@ public class TextEntityCustom extends TextEntity {
     } else if (linkType == LINK_TYPE_REFERENCE) {
       colorSet = TextColorSets.InstantView.REFERENCE;
     } else if (linkType == LINK_TYPE_BUTTON) {
-      // TODO: similar to TextColorSets.InstantView.REFERENCE
-      colorSet = switch (button.style.getConstructor()) {
-        case TdApi.ButtonStyleLink.CONSTRUCTOR ->
-          null;
-        case TdApi.ButtonStyleDanger.CONSTRUCTOR ->
-          TextColorSets.InstantView.REFERENCE; // TODO: red
-        case TdApi.ButtonStyleDefault.CONSTRUCTOR ->
-          TextColorSets.InstantView.REFERENCE; // TODO: default style
-        case TdApi.ButtonStylePrimary.CONSTRUCTOR ->
-          TextColorSets.InstantView.REFERENCE; // TODO: dark blue
-        case TdApi.ButtonStyleSuccess.CONSTRUCTOR ->
-          TextColorSets.InstantView.REFERENCE; // TODO: green
-        default -> {
-          Td.assertButtonStyle_4f30e8d0();
-          throw Td.unsupported(button.type);
+      if (button == null || button.style == null) {
+        colorSet = null;
+      } else {
+        final boolean isOutBubble = defaultColorSet instanceof TextColorSets.BubbleOut;
+        final boolean isBubble = isOutBubble || defaultColorSet instanceof TextColorSets.BubbleIn;
+        switch (button.style.getConstructor()) {
+          case TdApi.ButtonStyleLink.CONSTRUCTOR:
+            colorSet = null;
+            break;
+          case TdApi.ButtonStyleDanger.CONSTRUCTOR:
+          case TdApi.ButtonStyleDefault.CONSTRUCTOR:
+          case TdApi.ButtonStylePrimary.CONSTRUCTOR:
+          case TdApi.ButtonStyleSuccess.CONSTRUCTOR:
+            colorSet = isBubble ? TextColorSets.RichButton.of(button.style, isOutBubble, isDisabledButton()) : TextColorSets.RichButton.of(button.style, false, isDisabledButton());
+            break;
+          default:
+            Td.assertButtonStyle_4f30e8d0();
+            throw Td.unsupported(button.style);
         }
-      };
+      }
     } else if (BitwiseUtils.hasFlag(flags, FLAG_MARKED)) {
-      colorSet = TextColorSets.InstantView.Marked.NORMAL;
+      if (defaultColorSet instanceof TextColorSets.BubbleOut || defaultColorSet instanceof TextColorSets.BubbleIn) {
+        colorSet = null;
+      } else {
+        colorSet = TextColorSets.InstantView.Marked.NORMAL;
+      }
     } else if (BitwiseUtils.hasFlag(flags, FLAG_MONOSPACE)) {
-      colorSet = TextColorSets.InstantView.Monospace.NORMAL;
+      if (defaultColorSet instanceof TextColorSets.BubbleOut || defaultColorSet instanceof TextColorSets.BubbleIn) {
+        colorSet = null;
+      } else {
+        colorSet = TextColorSets.InstantView.Monospace.NORMAL;
+      }
     } else {
       colorSet = null;
     }
@@ -305,6 +323,23 @@ public class TextEntityCustom extends TextEntity {
 
   public void setButton (TdApi.InlineButton button) {
     this.button = button;
+  }
+
+  public boolean isButton () {
+    return linkType == LINK_TYPE_BUTTON && button != null;
+  }
+
+  public boolean isPillButton () {
+    return linkType == LINK_TYPE_BUTTON && button != null && (button.style == null || button.style.getConstructor() != TdApi.ButtonStyleLink.CONSTRUCTOR);
+  }
+
+  public boolean isDisabledButton () {
+    return linkType == LINK_TYPE_BUTTON && button != null && button.type != null && button.type.getConstructor() == TdApi.InlineKeyboardButtonTypeDisabled.CONSTRUCTOR;
+  }
+
+  @Nullable
+  public TdApi.InlineButton getButton () {
+    return button;
   }
 
   // Impl
@@ -422,8 +457,13 @@ public class TextEntityCustom extends TextEntity {
         break;
       }
       case LINK_TYPE_BUTTON: {
-        if (callback == null || !(callback.onButtonClick(view, button, this.openParameters(view, text, part, isFromLongPressMenu)))) {
-          // TODO
+        if (button != null && !isDisabledButton()) {
+          TdlibUi.UrlOpenParameters params = this.openParameters(view, text, part, isFromLongPressMenu);
+          if (callback == null || !callback.onButtonClick(view, button, params)) {
+            if (context != null && tdlib != null && button.type != null) {
+              TGInlineKeyboard.performInlineButtonAction(context, tdlib, view, null, button.type, false, null);
+            }
+          }
         }
         break;
       }
@@ -522,7 +562,8 @@ public class TextEntityCustom extends TextEntity {
     }
     if (compareMode != COMPARE_MODE_CLICK_HIGHLIGHT && !(
       this.flags == b.flags &&
-      this.customColorSet == b.customColorSet
+      this.customColorSet == b.customColorSet &&
+      this.button == b.button
     )) {
       return false;
     }

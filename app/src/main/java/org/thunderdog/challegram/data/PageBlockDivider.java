@@ -15,10 +15,12 @@
 package org.thunderdog.challegram.data;
 
 import android.graphics.Canvas;
+import android.graphics.RectF;
 import android.view.MotionEvent;
 import android.view.View;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import org.drinkless.tdlib.TdApi;
 import org.thunderdog.challegram.loader.ComplexReceiver;
@@ -29,6 +31,7 @@ import org.thunderdog.challegram.theme.Theme;
 import org.thunderdog.challegram.tool.Paints;
 import org.thunderdog.challegram.tool.Screen;
 import org.thunderdog.challegram.ui.ListItem;
+import org.thunderdog.challegram.util.DrawableProvider;
 
 public class PageBlockDivider extends PageBlock {
   public PageBlockDivider (ViewController<?> context, @NonNull TdApi.PageBlock block, int quoteLevel) {
@@ -42,7 +45,7 @@ public class PageBlockDivider extends PageBlock {
 
   @Override
   protected int computeHeight (View view, int width) {
-    return Screen.dp(20f);
+    return isRichMessage ? Screen.dp(12f) : Screen.dp(20f);
   }
 
   @Override
@@ -52,7 +55,7 @@ public class PageBlockDivider extends PageBlock {
 
   @Override
   protected int getContentTop () {
-    return Screen.dp(9f);
+    return isRichMessage ? (Screen.dp(12f) - Screen.dp(1f)) / 2 : Screen.dp(9f);
   }
 
   @Override
@@ -61,9 +64,25 @@ public class PageBlockDivider extends PageBlock {
   }
 
   @Override
-  public void drawInternal (View view, Canvas c, Receiver preview, Receiver receiver, ComplexReceiver iconReceiver) {
+  protected <T extends View & DrawableProvider> void drawInternal (T view, Canvas c, Receiver preview, Receiver receiver, @Nullable ComplexReceiver iconReceiver) {
+    drawBubbleInternal(view, getDrawWidth(view), c, preview, receiver, iconReceiver);
+  }
+
+  @Override
+  protected void drawBubbleInternal (@Nullable View view, int contentWidth, Canvas c, @Nullable Receiver preview, @Nullable Receiver receiver, @Nullable ComplexReceiver iconReceiver) {
+    if (isRichMessage) {
+      int maxWidth = Math.max(0, contentWidth - getTotalContentPadding());
+      int barWidth = Math.min(maxWidth, Math.max(Screen.dp(32f), maxWidth / 2));
+      float left = getMinimumContentPadding(true) + (maxWidth - barWidth) / 2f;
+      float top = (Screen.dp(12f) - Screen.dp(1f)) / 2f;
+      RectF rectF = Paints.getRectF();
+      rectF.set(left, top, left + barWidth, top + Screen.dp(1f));
+      float radius = Screen.dpf2(0.5f);
+      c.drawRoundRect(rectF, radius, radius, Paints.fillingPaint(Theme.bubbleDividerColor(isOutgoingBubble)));
+      return;
+    }
     int top = Screen.dp(9f);
-    int viewWidth = (view.getMeasuredWidth() - getTotalContentPadding()) / 2;
+    int viewWidth = (contentWidth - getTotalContentPadding()) / 2;
     int x = viewWidth - viewWidth / 2 + getMinimumContentPadding(true);
     c.drawRect(x, top, x + viewWidth, top + Screen.dp(1f), Paints.fillingPaint(Theme.getColor(ColorId.iv_separator)));
   }

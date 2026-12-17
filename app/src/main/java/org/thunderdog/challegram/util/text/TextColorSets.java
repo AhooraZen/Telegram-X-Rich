@@ -12,6 +12,7 @@
  */
 package org.thunderdog.challegram.util.text;
 
+import org.drinkless.tdlib.TdApi;
 import org.thunderdog.challegram.theme.ColorId;
 import org.thunderdog.challegram.theme.PorterDuffColorId;
 import org.thunderdog.challegram.theme.Theme;
@@ -270,6 +271,130 @@ public final class TextColorSets {
           return ColorId.avatar_content;
         }
       };
+  }
+
+  public interface RichButton extends TextColorSet {
+    static RichButton of (TdApi.ButtonStyle style, boolean isOutBubble) {
+      return of(style, isOutBubble, false);
+    }
+
+    static RichButton of (TdApi.ButtonStyle style, boolean isOutBubble, boolean isDisabled) {
+      if (isDisabled) {
+        if (style instanceof TdApi.ButtonStyleSuccess) {
+          return isOutBubble ? BubbleOut.SUCCESS_DISABLED : BubbleIn.SUCCESS_DISABLED;
+        } else if (style instanceof TdApi.ButtonStyleDanger) {
+          return isOutBubble ? BubbleOut.DANGER_DISABLED : BubbleIn.DANGER_DISABLED;
+        } else if (style instanceof TdApi.ButtonStylePrimary) {
+          return isOutBubble ? BubbleOut.PRIMARY_DISABLED : BubbleIn.PRIMARY_DISABLED;
+        }
+        return isOutBubble ? BubbleOut.DEFAULT_DISABLED : BubbleIn.DEFAULT_DISABLED;
+      }
+      if (style instanceof TdApi.ButtonStyleSuccess) {
+        return isOutBubble ? BubbleOut.SUCCESS : BubbleIn.SUCCESS;
+      } else if (style instanceof TdApi.ButtonStyleDanger) {
+        return isOutBubble ? BubbleOut.DANGER : BubbleIn.DANGER;
+      } else if (style instanceof TdApi.ButtonStylePrimary) {
+        return isOutBubble ? BubbleOut.PRIMARY : BubbleIn.PRIMARY;
+      }
+      return isOutBubble ? BubbleOut.DEFAULT : BubbleIn.DEFAULT;
+    }
+
+    TdApi.ButtonStyle buttonStyle ();
+    boolean isOutgoingBubble ();
+    boolean isDisabled ();
+
+    default TdApi.ButtonStyle effectiveStyle () {
+      TdApi.ButtonStyle style = buttonStyle();
+      if (Theme.isDarkOutgoingBubble(isOutgoingBubble()) && !(style instanceof TdApi.ButtonStylePrimary)) {
+        return null;
+      }
+      return style;
+    }
+
+    @Override
+    default int defaultTextColor () {
+      int color = Theme.getRichButtonTextColor(effectiveStyle(), isOutgoingBubble());
+      return isDisabled() ? ColorUtils.alphaColor(0.5f, color) : color;
+    }
+
+    @Override
+    default int iconColor () {
+      return defaultTextColor();
+    }
+
+    @Override
+    default int clickableTextColor (boolean isPressed) {
+      return defaultTextColor();
+    }
+
+    @Override
+    default int backgroundColor (boolean isPressed) {
+      TdApi.ButtonStyle style = effectiveStyle();
+      boolean isOut = isOutgoingBubble();
+      int color = isPressed ? Theme.getRichButtonPressedColor(style, isOut) : Theme.getRichButtonBackgroundColor(style, isOut);
+      return isDisabled() ? ColorUtils.alphaColor(0.5f, color) : color;
+    }
+
+    @Override
+    default int backgroundColorId (boolean isPressed) {
+      TdApi.ButtonStyle style = effectiveStyle();
+      boolean isOut = isOutgoingBubble();
+      return isPressed ? Theme.getRichButtonPressedColorId(style, isOut) : Theme.getRichButtonBackgroundColorId(style, isOut);
+    }
+
+    @Override
+    default int backgroundPadding () {
+      return Screen.dp(7f);
+    }
+
+    interface BubbleIn {
+      RichButton DEFAULT = new Impl(null, false, false);
+      RichButton PRIMARY = new Impl(new TdApi.ButtonStylePrimary(), false, false);
+      RichButton DANGER = new Impl(new TdApi.ButtonStyleDanger(), false, false);
+      RichButton SUCCESS = new Impl(new TdApi.ButtonStyleSuccess(), false, false);
+      RichButton DEFAULT_DISABLED = new Impl(null, false, true);
+      RichButton PRIMARY_DISABLED = new Impl(new TdApi.ButtonStylePrimary(), false, true);
+      RichButton DANGER_DISABLED = new Impl(new TdApi.ButtonStyleDanger(), false, true);
+      RichButton SUCCESS_DISABLED = new Impl(new TdApi.ButtonStyleSuccess(), false, true);
+    }
+
+    interface BubbleOut {
+      RichButton DEFAULT = new Impl(null, true, false);
+      RichButton PRIMARY = new Impl(new TdApi.ButtonStylePrimary(), true, false);
+      RichButton DANGER = new Impl(new TdApi.ButtonStyleDanger(), true, false);
+      RichButton SUCCESS = new Impl(new TdApi.ButtonStyleSuccess(), true, false);
+      RichButton DEFAULT_DISABLED = new Impl(null, true, true);
+      RichButton PRIMARY_DISABLED = new Impl(new TdApi.ButtonStylePrimary(), true, true);
+      RichButton DANGER_DISABLED = new Impl(new TdApi.ButtonStyleDanger(), true, true);
+      RichButton SUCCESS_DISABLED = new Impl(new TdApi.ButtonStyleSuccess(), true, true);
+    }
+
+    final class Impl implements RichButton {
+      private final TdApi.ButtonStyle style;
+      private final boolean isOutBubble;
+      private final boolean isDisabled;
+
+      private Impl (TdApi.ButtonStyle style, boolean isOutBubble, boolean isDisabled) {
+        this.style = style;
+        this.isOutBubble = isOutBubble;
+        this.isDisabled = isDisabled;
+      }
+
+      @Override
+      public TdApi.ButtonStyle buttonStyle () {
+        return style;
+      }
+
+      @Override
+      public boolean isOutgoingBubble () {
+        return isOutBubble;
+      }
+
+      @Override
+      public boolean isDisabled () {
+        return isDisabled;
+      }
+    }
   }
 
   // OUTGOING BUBBLE

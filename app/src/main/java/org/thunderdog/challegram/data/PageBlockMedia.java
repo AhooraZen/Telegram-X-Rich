@@ -15,6 +15,8 @@
 package org.thunderdog.challegram.data;
 
 import android.graphics.Canvas;
+import android.graphics.Path;
+import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.view.MotionEvent;
 import android.view.View;
@@ -50,6 +52,7 @@ import org.thunderdog.challegram.tool.Paints;
 import org.thunderdog.challegram.tool.Screen;
 import org.thunderdog.challegram.tool.UI;
 import org.thunderdog.challegram.tool.Views;
+import org.thunderdog.challegram.support.ViewSupport;
 import org.thunderdog.challegram.ui.InstantViewController;
 import org.thunderdog.challegram.ui.ListItem;
 import org.thunderdog.challegram.ui.MapController;
@@ -254,6 +257,9 @@ public class PageBlockMedia extends PageBlock implements MediaWrapper.OnClickLis
 
   @Override
   protected int getDefaultContentPadding (boolean leftEdge) {
+    if (isRichMessage) {
+      return listItemInfo != null ? (leftEdge ? Screen.dp(10f) : 0) : 0;
+    }
     return embedded != null && !embedded.isFullWidth ? Screen.dp(PageBlockRichText.TEXT_HORIZONTAL_OFFSET) : super.getDefaultContentPadding(leftEdge);
   }
 
@@ -365,11 +371,11 @@ public class PageBlockMedia extends PageBlock implements MediaWrapper.OnClickLis
 
     if (embedded != null) {
       if (isUnknownHeight()) {
-        height = ((PageBlockWrapView) view).getExactWebViewHeight();
+        height = view instanceof PageBlockWrapView ? ((PageBlockWrapView) view).getExactWebViewHeight() : (int) (maxWidth * 0.5625f);
       } else {
         height += (int) ((float) embedded.height * ((float) maxWidth / (float) embedded.width));
       }
-    } if (map != null) {
+    } else if (map != null) {
       height += (int) ((float) map.height * ((float) maxWidth / (float) map.width));
     } else if (collageContext != null) {
       height += collageContext.getHeight(maxWidth, maxHeight);
@@ -415,7 +421,15 @@ public class PageBlockMedia extends PageBlock implements MediaWrapper.OnClickLis
 
   @Override
   protected int getContentTop () {
+    if (isRichMessage) {
+      return isCover ? 0 : Screen.dp(6f);
+    }
     return (isCover ? 0 : Screen.dp(isIndependent() ? MEDIA_MARGIN : MEDIA_POST_MARGIN));
+  }
+
+  @Override
+  public int getImageContentRadius () {
+    return isRichMessage ? Screen.dp(12f) : 0;
   }
 
   @Override
@@ -432,30 +446,82 @@ public class PageBlockMedia extends PageBlock implements MediaWrapper.OnClickLis
     }
   }
 
+  private Path bubbleClipPath;
+  private float lastBubbleClipLeft, lastBubbleClipTop, lastBubbleClipRight, lastBubbleClipBottom;
+
   @Override
   protected <T extends View & DrawableProvider> void drawInternal (T view, Canvas c, Receiver preview, Receiver receiver, ComplexReceiver iconReceiver) {
+    drawBubbleInternal(view, getDrawWidth(view), c, preview, receiver, iconReceiver);
+  }
+
+  @Override
+  protected void drawBubbleInternal (@Nullable View view, int contentWidth, Canvas c, @Nullable Receiver preview, @Nullable Receiver receiver, @Nullable ComplexReceiver iconReceiver) {
+    final int cornerRadius = isRichMessage ? Screen.dp(12f) : 0;
     if (embedded != null || map != null) {
-      preview.setBounds(getMinimumContentPadding(true), getContentTop(), view.getMeasuredWidth() - getMinimumContentPadding(false), getComputedHeight() - (!isCover && !ignoreBottomPadding ? getContentTop() : 0));
-      receiver.setBounds(preview.getLeft(), preview.getTop(), preview.getRight(), preview.getBottom());
-      if (receiver.needPlaceholder()) {
-        if (preview.needPlaceholder()) {
-          preview.drawPlaceholder(c);
-        }
-        preview.draw(c);
+      int left = getMinimumContentPadding(true);
+      int top = getContentTop();
+      int right = contentWidth - getMinimumContentPadding(false);
+      int bottom = getComputedHeight() - (!isCover && !ignoreBottomPadding ? getContentTop() : 0);
+      if (preview != null) {
+        preview.setBounds(left, top, right, bottom);
+        preview.setRadius(cornerRadius);
       }
-      receiver.draw(c);
-    } else if (collageContext != null && view instanceof PageBlockView) {
-      int maxWidth = view.getMeasuredWidth() - getMinimumContentPadding(true) - getMinimumContentPadding(false);
-      int collageWidth = collageContext.getWidth();
-      int x = !isIndependent() ? getMinimumContentPadding(true) : collageWidth < maxWidth ? (maxWidth - collageWidth) / 2 : 0;
-      collageContext.draw(view, c, x, getContentTop(), ((PageBlockView) view).getMultipleReceiver());
+      if (receiver != null) {
+        receiver.setBounds(left, top, right, bottom);
+        receiver.setRadius(cornerRadius);
+      }
+      if (receiver == null || receiver.needPlaceholder()) {
+        if (preview != null) {
+          if (preview.needPlaceholder()) {
+            preview.drawPlaceholder(c);
+          }
+          preview.draw(c);
+        }
+      }
+      if (receiver != null) {
+        receiver.draw(c);
+      }
+    } else if (collageContext != null) {
+      ComplexReceiver multipleReceiver = view instanceof PageBlockView ? ((PageBlockView) view).getMultipleReceiver() : iconReceiver;
+      if (multipleReceiver != null) {
+        int maxWidth = contentWidth - getMinimumContentPadding(true) - getMinimumContentPadding(false);
+        int collageWidth = collageContext.getWidth();
+        int x = !isIndependent() ? getMinimumContentPadding(true) : collageWidth < maxWidth ? (maxWidth - collageWidth) / 2 : 0;
+        int saveCount = cornerRadius > 0 ? clipBubbleRadius(c, x, getContentTop(), x + collageWidth, getContentTop() + collageContext.getCachedHeight(), cornerRadius) : Integer.MIN_VALUE;
+        collageContext.draw(view, c, x, getContentTop(), multipleReceiver);
+        if (saveCount != Integer.MIN_VALUE) {
+          Views.restore(c, saveCount);
+        }
+      }
     } else if (wrapper != null) {
-      final int x = ((view.getMeasuredWidth() - getMinimumContentPadding(true) - getMinimumContentPadding(false)) / 2 - wrapper.getCellWidth() / 2) + getMinimumContentPadding(true);
-      wrapper.draw(view, c, x, getContentTop(), preview, receiver, 1f);
-      if (!StringUtils.isEmpty(url)) {
+      final int x = ((contentWidth - getMinimumContentPadding(true) - getMinimumContentPadding(false)) / 2 - wrapper.getCellWidth() / 2) + getMinimumContentPadding(true);
+      final int top = getContentTop();
+      int saveCount = cornerRadius > 0 ? clipBubbleRadius(c, x, top, x + wrapper.getCellWidth(), top + wrapper.getCellHeight(), cornerRadius) : Integer.MIN_VALUE;
+      wrapper.draw(view, c, x, top, preview, receiver, 1f);
+      if (saveCount != Integer.MIN_VALUE) {
+        Views.restore(c, saveCount);
+      }
+      if (!StringUtils.isEmpty(url) && receiver != null) {
         Drawables.draw(c, linkIcon, receiver.getRight() - linkIcon.getMinimumWidth() - Screen.dp(9f), receiver.getTop() + Screen.dp(9f), Paints.whitePorterDuffPaint());
       }
     }
+  }
+
+  private int clipBubbleRadius (Canvas c, float left, float top, float right, float bottom, float radius) {
+    if (bubbleClipPath == null) {
+      bubbleClipPath = new Path();
+    }
+    if (lastBubbleClipLeft != left || lastBubbleClipTop != top || lastBubbleClipRight != right || lastBubbleClipBottom != bottom) {
+      bubbleClipPath.reset();
+      RectF rect = Paints.getRectF();
+      rect.set(left, top, right, bottom);
+      bubbleClipPath.addRoundRect(rect, radius, radius, Path.Direction.CW);
+      lastBubbleClipLeft = left;
+      lastBubbleClipTop = top;
+      lastBubbleClipRight = right;
+      lastBubbleClipBottom = bottom;
+    }
+    return ViewSupport.clipPath(c, bubbleClipPath);
   }
 
   // OnClick
@@ -616,7 +682,7 @@ public class PageBlockMedia extends PageBlock implements MediaWrapper.OnClickLis
     // return msg.getMediaThumbLocation(item.getSourceMessageId(), view, view.getTop(), messagesView.getBottom() - view.getBottom(), view.getTop() + HeaderView.getSize(true) + offset);
 
     MediaViewThumbLocation location = wrapper.getMediaThumbLocation(view, view.getTop() + paddingTop, parent.getBottom() - view.getBottom() - paddingTop, totalY + paddingTop);
-    location.setRoundings(0);
+    location.setRoundings(isRichMessage ? Screen.dp(12f) : 0);
     return location;
   }
 

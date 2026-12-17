@@ -2322,7 +2322,7 @@ public abstract class TGMessage implements InvalidateContentProvider, TdlibDeleg
 
     // Inline keyboard
     if (inlineKeyboard != null && !inlineKeyboard.isEmpty()) {
-      inlineKeyboard.draw(view, c, measureKeyboardLeft(), measureKeyboardTop());
+      inlineKeyboard.draw(view, c, measureKeyboardLeft(), measureKeyboardTop(), view.getTextMediaReceiver());
     }
 
     // Reaction bubbles
@@ -4357,6 +4357,11 @@ public abstract class TGMessage implements InvalidateContentProvider, TdlibDeleg
 
   public final void requestAllTextMedia (MessageView view) {
     requestTextMedia(view.getTextMediaReceiver());
+    if (inlineKeyboard != null && !inlineKeyboard.isEmpty()) {
+      inlineKeyboard.requestMedia(view.getTextMediaReceiver());
+    } else {
+      view.getTextMediaReceiver().clearReceiversRange(Long.MIN_VALUE, 0);
+    }
     requestAuthorTextMedia(view.getEmojiStatusReceiver());
 
     if (footerText != null) {
@@ -4369,6 +4374,15 @@ public abstract class TGMessage implements InvalidateContentProvider, TdlibDeleg
     }
   }
 
+  public final void invalidateInlineKeyboardMedia () {
+    performWithViews(view -> {
+      if (inlineKeyboard != null && !inlineKeyboard.isEmpty()) {
+        inlineKeyboard.requestMedia(view.getTextMediaReceiver());
+      }
+      view.invalidate();
+    });
+  }
+
   public final void requestAuthorTextMedia (ComplexReceiver textMediaReceiver) {
     if (hAuthorEmojiStatus != null) {
       hAuthorEmojiStatus.requestMedia(textMediaReceiver);
@@ -4379,7 +4393,12 @@ public abstract class TGMessage implements InvalidateContentProvider, TdlibDeleg
 
   public void requestTextMedia (ComplexReceiver textMediaReceiver) {
     // override in children
-    textMediaReceiver.clear();
+    if (inlineKeyboard != null && !inlineKeyboard.isEmpty()) {
+      textMediaReceiver.clearReceiversWithHigherKey(0);
+      inlineKeyboard.requestMedia(textMediaReceiver);
+    } else {
+      textMediaReceiver.clear();
+    }
   }
 
   public int getImageContentRadius (boolean isPreview) {
@@ -6658,6 +6677,8 @@ public abstract class TGMessage implements InvalidateContentProvider, TdlibDeleg
       forwardInfo.destroy();
     if (replyData != null)
       replyData.performDestroy();
+    if (inlineKeyboard != null)
+      inlineKeyboard.clear();
     messageReactions.performDestroy();
     setViewAttached(false);
     onMessageContainerDestroyed();
@@ -8152,6 +8173,16 @@ public abstract class TGMessage implements InvalidateContentProvider, TdlibDeleg
         trackSponsoredMessageClicked();
         return false;
       }
+
+      @Override
+      public boolean onButtonClick (View view, TdApi.InlineButton button, @NonNull TdlibUi.UrlOpenParameters openParameters) {
+        trackSponsoredMessageClicked();
+        if (button != null && button.type != null) {
+          TGInlineKeyboard.performInlineButtonAction(controller(), tdlib, view, getMessage(), button.type, false, null);
+          return true;
+        }
+        return false;
+      }
     };
   }
 
@@ -8837,8 +8868,10 @@ public abstract class TGMessage implements InvalidateContentProvider, TdlibDeleg
         case TdApi.MessageGiveaway.CONSTRUCTOR: {
           return new TGMessageGiveaway(context, msg, (TdApi.MessageGiveaway) content);
         }
+        case TdApi.MessageRichMessage.CONSTRUCTOR: {
+          return new TGMessageRichMessage(context, msg, (TdApi.MessageRichMessage) content);
+        }
         // unsupported
-        case TdApi.MessageRichMessage.CONSTRUCTOR:
         case TdApi.MessageInvoice.CONSTRUCTOR:
         case TdApi.MessagePassportDataSent.CONSTRUCTOR:
         case TdApi.MessageStory.CONSTRUCTOR:

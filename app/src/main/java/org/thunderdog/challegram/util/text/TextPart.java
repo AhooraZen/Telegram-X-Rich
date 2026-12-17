@@ -16,20 +16,24 @@ package org.thunderdog.challegram.util.text;
 
 import android.graphics.Canvas;
 import android.graphics.Rect;
+import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.text.TextPaint;
 import android.view.View;
 
+import androidx.annotation.DrawableRes;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import org.drinkless.tdlib.TdApi;
+import org.thunderdog.challegram.R;
 import org.thunderdog.challegram.core.Lang;
 import org.thunderdog.challegram.emoji.Emoji;
 import org.thunderdog.challegram.emoji.EmojiInfo;
 import org.thunderdog.challegram.loader.ComplexReceiver;
 import org.thunderdog.challegram.loader.gif.GifReceiver;
 import org.thunderdog.challegram.navigation.TooltipOverlayView;
+import org.thunderdog.challegram.tool.Drawables;
 import org.thunderdog.challegram.tool.Paints;
 import org.thunderdog.challegram.tool.Screen;
 import org.thunderdog.challegram.tool.Strings;
@@ -302,6 +306,10 @@ public class TextPart {
   }
 
   public void drawMerged (int partIndex, Canvas c, int end, int startX, int endX, int endXBottomPadding, int startY, float alpha, @Nullable TextColorSet colorProvider) {
+    drawMerged(partIndex, c, end, startX, endX, endXBottomPadding, startY, alpha, colorProvider, makeX(startX, endX, endXBottomPadding), width);
+  }
+
+  public void drawMerged (int partIndex, Canvas c, int end, int startX, int endX, int endXBottomPadding, int startY, float alpha, @Nullable TextColorSet colorProvider, int lastPartX, float lastPartWidth) {
     int y = startY + this.y;
     int x = makeX(startX, endX, endXBottomPadding);
     if (isStaticElement())
@@ -310,6 +318,7 @@ public class TextPart {
     final float textSize = paint.getTextSize();
     final int textY = y + source.getAscent(textSize) + paint.baselineShift;
     drawText(c, end, x, textY, paint);
+    drawTrailingPillButtonIcon(c, y, lastPartX, lastPartWidth, end, paint);
   }
 
   private void drawText (Canvas c, int end, float x, float y, TextPaint paint) {
@@ -450,6 +459,60 @@ public class TextPart {
       } else {
         drawText(c, end, x, textY, textPaint);
       }
+      drawTrailingPillButtonIcon(c, y, x, width, end, textPaint);
+    }
+  }
+
+  public boolean hasTrailingPillButtonIcon () {
+    if (entity instanceof TextEntityCustom) {
+      TextEntityCustom custom = (TextEntityCustom) entity;
+      return custom.isPillButton() && custom.getButton() != null && end == custom.getEnd() && getButtonIconRes(custom.getButton().type) != 0;
+    }
+    return false;
+  }
+
+  private void drawTrailingPillButtonIcon (Canvas c, int y, int partX, float partWidth, int partEnd, TextPaint textPaint) {
+    if (entity instanceof TextEntityCustom) {
+      TextEntityCustom custom = (TextEntityCustom) entity;
+      if (custom.isPillButton() && custom.getButton() != null && partEnd == custom.getEnd()) {
+        @DrawableRes int iconRes = getButtonIconRes(custom.getButton().type);
+        if (iconRes != 0) {
+          Drawable d = Drawables.get(iconRes);
+          if (d != null) {
+            int iconSize = Screen.dp(10f);
+            float iconLeft = partX + partWidth + Screen.dp(1.5f);
+            float iconTop = y + (source.getLineHeight() - iconSize) / 2f + textPaint.baselineShift;
+            c.save();
+            c.translate(iconLeft, iconTop);
+            float scale = Math.min((float) iconSize / Math.max(1, d.getMinimumWidth()), (float) iconSize / Math.max(1, d.getMinimumHeight()));
+            c.scale(scale, scale);
+            Drawables.draw(c, d, 0, 0, Paints.getPorterDuffPaint(textPaint.getColor()));
+            c.restore();
+          }
+        }
+      }
+    }
+  }
+
+  @DrawableRes
+  private static int getButtonIconRes (@Nullable TdApi.InlineKeyboardButtonType type) {
+    if (type == null) {
+      return 0;
+    }
+    switch (type.getConstructor()) {
+      case TdApi.InlineKeyboardButtonTypeCopyText.CONSTRUCTOR:
+        return R.drawable.baseline_content_copy_18;
+      case TdApi.InlineKeyboardButtonTypeUrl.CONSTRUCTOR:
+      case TdApi.InlineKeyboardButtonTypeLoginUrl.CONSTRUCTOR:
+        return R.drawable.deproko_baseline_link_arrow_20;
+      case TdApi.InlineKeyboardButtonTypeSwitchInline.CONSTRUCTOR:
+        return R.drawable.baseline_alternate_email_12;
+      case TdApi.InlineKeyboardButtonTypeUser.CONSTRUCTOR:
+        return R.drawable.baseline_person_12;
+      case TdApi.InlineKeyboardButtonTypeCallbackWithPassword.CONSTRUCTOR:
+        return R.drawable.deproko_baseline_lock_16;
+      default:
+        return 0;
     }
   }
 

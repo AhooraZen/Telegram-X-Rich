@@ -25,3 +25,5 @@ bubbleOut_codeBlockBackground: #086E7C16
 bubbleOut_codeBlockLine: #006B79
 codeBlockRipple, bubbleIn_codeBlockRipple: #0000001E
 bubbleOut_codeBlockRipple: #086E7C2C
+botKeyboard_button_primary, richButton_primary: #26C6DA
+richButton_primaryPressed: #00ACC1

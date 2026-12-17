@@ -609,5 +609,33 @@
     <item name="syntaxFunction" />
     <item name="syntaxClassName" />
     <item name="syntaxAnnotation" />
+
+    <!-- RICH MESSAGES & STYLED BUTTONS -->
+
+    <item name="botKeyboard_button_primary" tinted="true" fallback="fillingPositive" />
+    <item name="botKeyboard_button_danger" fallback="textNegative" />
+    <item name="botKeyboard_button_success" fallback="textSecure" />
+
+    <item name="richButton_primary" tinted="true" fallback="fillingPositive" />
+    <item name="richButton_primaryPressed" tinted="true" fallback="fillingPositive" />
+    <item name="richButton_danger" fallback="textNegative" />
+    <item name="richButton_dangerPressed" fallback="textNegative" />
+    <item name="richButton_success" fallback="textSecure" />
+    <item name="richButton_successPressed" fallback="textSecure" />
+    <item name="richButton_styledText" fallback="white" />
+
+    <item name="bubbleIn_richButton" fallback="bubbleIn_fillingActive" />
+    <item name="bubbleIn_richButtonPressed" fallback="bubbleIn_pressed" />
+    <item name="bubbleIn_richButtonText" fallback="bubbleIn_text" />
+    <item name="bubbleOut_richButton" fallback="bubbleOut_fillingActive" />
+    <item name="bubbleOut_richButtonPressed" fallback="bubbleOut_pressed" />
+    <item name="bubbleOut_richButtonText" fallback="bubbleOut_text" />
+
+    <item name="bubbleIn_divider" fallback="bubbleIn_separator" />
+    <item name="bubbleOut_divider" fallback="bubbleOut_separator" />
+    <item name="bubbleIn_tableBorder" fallback="bubbleIn_separator" />
+    <item name="bubbleOut_tableBorder" fallback="bubbleOut_separator" />
+    <item name="bubbleIn_tableBackground" fallback="codeBlockBackground" />
+    <item name="bubbleOut_tableBackground" fallback="codeBlockBackground" />
   </colors>
 </xml>

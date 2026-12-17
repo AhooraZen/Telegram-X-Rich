@@ -39,3 +39,5 @@ syntaxBuiltin: #005F4D
 syntaxUrl: #025D93
 syntaxInserted: #1E6A27
 syntaxDeleted: #982C2C
+botKeyboard_button_primary, richButton_primary: #EC407A
+richButton_primaryPressed: #D81B60
